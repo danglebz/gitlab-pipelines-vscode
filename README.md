@@ -3,6 +3,8 @@
 A VS Code extension that shows pipelines and jobs from **several self-hosted GitLab instances and accounts in one view**.
 It isn't tied to the repo you have open, unlike the official GitLab Workflow extension, which only shows the current repo's branch. The two can be used side by side.
 
+Not affiliated with or endorsed by GitLab Inc.
+
 ## Features
 
 - **One dashboard for every account**: account → project → pipeline → stage → job, with projects sorted by their latest pipeline and refreshed automatically.
@@ -17,10 +19,20 @@ It isn't tied to the repo you have open, unlike the official GitLab Workflow ext
 
 ## Install
 
+### From the Marketplace
+
+In VS Code, open the Extensions view, search for "GitLab Pipelines (Multi-Instance)" and click **Install**. Or install it from a terminal:
+
+```bash
+code --install-extension dabz.gitlab-pipelines-multi
+```
+
+### From source
+
 ```bash
 pnpm install
-pnpm package                                   # produces gitlab-pipelines-multi-*.vsix
-code --install-extension gitlab-pipelines-multi-*.vsix
+pnpm package                                   # produces gitlab-pipelines-multi-<version>.vsix
+code --install-extension gitlab-pipelines-multi-*.vsix   # the glob matches every .vsix here, so delete older ones first
 ```
 
 ## Adding an account
@@ -85,3 +97,21 @@ Code layout:
 - `src/jobLog.ts`: `gitlab-job://` virtual documents with folding, outline and live refresh
 - `src/accounts.ts`: account metadata in globalState; tokens in SecretStorage
 - `src/notifier.ts`, `src/leader.ts`: notifications, and picking which window polls
+
+### Publishing
+
+One-time setup:
+
+1. Create the publisher `dabz` on the [Visual Studio Marketplace publisher management page](https://marketplace.visualstudio.com/manage).
+2. Create an Azure DevOps Personal Access Token (organization: all accessible organizations) with the **Marketplace › Manage** scope.
+
+For each release:
+
+1. Bump `version` in `package.json` and add a matching entry at the top of `CHANGELOG.md`.
+2. Run the publish script with the token in the environment:
+
+   ```bash
+   VSCE_PAT=… pnpm run marketplace:publish
+   ```
+
+The script first runs `pnpm run package`, which makes a production build and writes `gitlab-pipelines-multi-<version>.vsix`. It then publishes exactly that file, so a leftover `.vsix` from an older version is never uploaded. Keep the token in `VSCE_PAT` or in the store that `vsce login` manages. Never write it into a file, and never pass it with `--pat`.
