@@ -1,13 +1,13 @@
 ## Team
 - Stack: VS Code extension (engine `^1.90.0`) · TypeScript 7 (strict, no emit, `.ts` import specifiers) · esbuild bundle → `dist/extension.js` (CJS, `vscode` external) · Node ≥ 22 (`.nvmrc` 22) · pnpm 10 · tests on `node:test`, which runs `.ts` directly · packaged with `@vscode/vsce`
 - Layout: single app. `src/` extension code (entry `src/extension.ts`) · `test/` unit tests · `scripts/smoke.ts` live-API check · `media/` icons · `package.json` `contributes` declares the views, commands, menus and settings
-- Commands: install `pnpm install` · dev `pnpm watch`, then F5 "Run Extension" · build `pnpm build` · typecheck `pnpm typecheck` · lint — (no lint script) · test `pnpm test` · e2e — (none; `GITLAB_URL=… GITLAB_TOKEN=… pnpm smoke` is a GET-only check against a real instance) · package `pnpm package`
+- Commands: install `pnpm install` · dev `pnpm watch`, then F5 "Run Extension" · build `pnpm build` · typecheck `pnpm typecheck` · lint — (no lint script) · test `pnpm test` · e2e — (none; `GITLAB_URL=… GITLAB_TOKEN=… pnpm smoke` is a GET-only check against a real instance) · package `pnpm package` · make shortcuts `make` (lists them): `make install` builds and installs the `.vsix` into VS Code, `make update` pulls and reinstalls, `make bump-patch|bump-minor|bump-major m="…"` bumps the version and adds the CHANGELOG entry
 - Ownership:
   - frontend: `src/tree.ts`, `src/statusBar.ts`, `src/jobLog.ts`, `src/commands.ts`, `src/notifier.ts`, `src/status.ts`, `src/extension.ts`, `media/**`, `package.json` (`contributes`)
   - backend: `src/gitlab.ts`, `src/dashboard.ts`, `src/accounts.ts`, `src/config.ts`, `src/leader.ts`, `src/logFormat.ts`, `src/util.ts`
   - `test/*.test.ts`: owned by whoever owns the module under test (today all backend: logFormat, util, gitlab)
   - qa: `test/*.acceptance.test.ts`, `scripts/smoke.ts` and future e2e tests (acceptance and e2e tests; unit tests belong to the owner of the code next to them)
-  - sre: `.gitlab-ci.yml`, `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, manifest metadata)
+  - sre: `Makefile`, `scripts/bump.ts`, `.gitlab-ci.yml`, `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, manifest metadata)
   - tech-writer: `README.md`, `CHANGELOG.md`, `docs/adr/**`
 - CI: `.gitlab-ci.yml` (no Auto DevOps): `typecheck`, `test`, `semgrep-sast` and `secret_detection` in stage `test`, then `package`, which keeps the `.vsix` as an artifact for 30 days. Jobs run on `node:22-bookworm` with pnpm via corepack; the instance sets `CODE_QUALITY_DISABLED=true`
 - Environments: local Extension Development Host (F5) · staging — · prod a private `.vsix` from `pnpm package`, installed with `code --install-extension` (not published to the VS Code Marketplace; prod changes need human approval)
@@ -16,7 +16,7 @@
 - Design: `DESIGN.md` (component, copy and vocabulary rules; /team-feature and /team-consistency write it, ux and frontend follow it)
 - Project rules:
   - One version per feature branch: the branch's first commit bumps `version` in `package.json` (semver: patch for fixes, minor for features) and every commit on the branch carries it. Subject format: `vX.Y.Z: <type>[(<scope>)]: <summary>` (scope optional), e.g. `v0.2.0: feat(package): add Marketplace metadata`. The version and its CHANGELOG entry must agree by the end of the branch
-  - Every version bump adds a `## <semver> - <YYYY-MM-DD>` entry at the top of `CHANGELOG.md`
+  - Every version bump adds a `## <semver> - <YYYY-MM-DD>` entry at the top of `CHANGELOG.md`. Use `make bump-patch|bump-minor|bump-major m="…"`, which does both
   - The extension is not published to the VS Code Marketplace. Nobody runs `vsce publish` or `vsce login`
   - Only the files allowlisted in `.vscodeignore` ship in the `.vsix`. A new runtime file needs a `!` line there, and `test/package.acceptance.test.ts` guards the list
   - Nothing in the package mentions internal hostnames, home paths or company names. `README.md` has no relative links or images (`vsce package` fails on them without a `repository` field)

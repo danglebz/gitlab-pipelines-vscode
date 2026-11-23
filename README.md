@@ -21,6 +21,14 @@ Not affiliated with or endorsed by GitLab Inc.
 
 ```bash
 pnpm install
+make install   # builds gitlab-pipelines-multi-<version>.vsix and installs it into VS Code
+```
+
+Then reload VS Code (Developer: Reload Window). To update later, run `make update`: it pulls the latest code, then builds and installs it.
+
+Without `make`:
+
+```bash
 pnpm package   # writes gitlab-pipelines-multi-<version>.vsix
 code --install-extension gitlab-pipelines-multi-*.vsix
 ```
@@ -72,6 +80,8 @@ Jobs are only fetched for pipelines you have expanded. Unfocused VS Code windows
 
 ## Development
 
+Run `make` to list the shortcuts. The underlying commands:
+
 ```bash
 pnpm install
 pnpm watch        # then press F5 in VS Code to start an Extension Development Host
@@ -92,9 +102,14 @@ Code layout:
 
 ### Releasing a new version
 
-1. Bump `version` in `package.json` and add a matching entry at the top of `CHANGELOG.md`.
-2. Run `pnpm package` and share the resulting `gitlab-pipelines-multi-<version>.vsix`, or download it from the `package` job of the pipeline. The extension is distributed only as a `.vsix` file.
+1. Run `make bump-patch m="what changed"` (or `bump-minor` / `bump-major`). It bumps `version` in `package.json` and adds a matching entry at the top of `CHANGELOG.md`.
+2. Run `make package` and share the resulting `gitlab-pipelines-multi-<version>.vsix`, or download it from the `package` job of the pipeline. The extension is distributed only as a `.vsix` file.
 
 ### CI
 
 `.gitlab-ci.yml` runs `typecheck`, `test`, SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days.
+
+## License and security
+
+Proprietary, all rights reserved. The terms are in `LICENSE.md` in the source repository.
+To report a security problem privately, and to see how the extension stores tokens and which hosts it talks to, read `SECURITY.md` there.

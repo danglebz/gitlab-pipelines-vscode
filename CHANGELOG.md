@@ -2,6 +2,11 @@
 
 All notable changes to this extension are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.2 - 2026-11-24
+
+- Add a Makefile: make install builds and installs the .vsix, make update pulls and reinstalls, make bump-patch|minor|major bumps the version and adds a changelog entry. No changes to the extension.
+- Add LICENSE.md (proprietary, all rights reserved) and SECURITY.md (how to report a vulnerability, and how the extension handles tokens).
+
 ## 0.2.1 - 2026-11-23
 
 Maintenance release with no changes to the extension. CI now builds the `.vsix` and keeps it as a pipeline artifact.
