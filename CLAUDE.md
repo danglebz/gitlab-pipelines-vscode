@@ -1,7 +1,7 @@
 ## Team
 - Stack: VS Code extension (engine `^1.90.0`) · TypeScript 7 (strict, no emit, `.ts` import specifiers) · esbuild bundle → `dist/extension.js` (CJS, `vscode` external) · Node ≥ 22 (`.nvmrc` 22) · pnpm 10 · tests on `node:test`, which runs `.ts` directly · packaged with `@vscode/vsce`
 - Layout: single app. `src/` extension code (entry `src/extension.ts`) · `test/` unit tests · `scripts/smoke.ts` live-API check · `media/` icons · `package.json` `contributes` declares the views, commands, menus and settings
-- Commands: install `pnpm install` · dev `pnpm watch`, then F5 "Run Extension" · build `pnpm build` · typecheck `pnpm typecheck` · lint — (no lint script) · test `pnpm test` · e2e — (none; `GITLAB_URL=… GITLAB_TOKEN=… pnpm smoke` is a GET-only check against a real instance) · package `pnpm package` · publish (human only) `read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT`
+- Commands: install `pnpm install` · dev `pnpm watch`, then F5 "Run Extension" · build `pnpm build` · typecheck `pnpm typecheck` · lint — (no lint script) · test `pnpm test` · e2e — (none; `GITLAB_URL=… GITLAB_TOKEN=… pnpm smoke` is a GET-only check against a real instance) · package `pnpm package` · publish (human only) `(read -rs VSCE_PAT && [ -n "$VSCE_PAT" ] && export VSCE_PAT && pnpm run marketplace:publish)`
 - Ownership:
   - frontend: `src/tree.ts`, `src/statusBar.ts`, `src/jobLog.ts`, `src/commands.ts`, `src/notifier.ts`, `src/status.ts`, `src/extension.ts`, `media/**`, `package.json` (`contributes`)
   - backend: `src/gitlab.ts`, `src/dashboard.ts`, `src/accounts.ts`, `src/config.ts`, `src/leader.ts`, `src/logFormat.ts`, `src/util.ts`

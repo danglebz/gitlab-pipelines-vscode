@@ -18,13 +18,13 @@ Make the GitLab Pipelines (Multi-Instance) extension ready to publish to the VS 
   3. takes the token only from `VSCE_PAT` (or vsce's own `vsce login` store)
 
   The script text contains no token and no `--pat`/`-p` flag.
-- **AC-6 No internal names.** No packaged file contains `example-corp` (any case). The `gitlabPipelines.excludeProjects` description reads `` e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard). ``. The `isExcluded` test data in `test/logFormat.test.ts` uses `acme/...`.
+- **AC-6 No internal names.** No packaged file contains `example-corp` (any case), a local home path (`/Users/`), or the host of the `origin` git remote (checked when a remote exists; serves T3). The `gitlabPipelines.excludeProjects` description reads `` e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard). ``. The `isExcluded` test data in `test/logFormat.test.ts` uses `acme/...`.
 - **AC-7 README.**
   - The affiliation notice from `DESIGN.md` appears before the first `## ` heading.
   - The Install section first gives the Marketplace install under `### From the Marketplace` (`code --install-extension dabz.gitlab-pipelines-multi`), then the `.vsix` route under `### From a local build (.vsix)`.
   - The maintainer section is headed `## Development (maintainers)` and has a `### Publishing` subsection:
     - one-time: create publisher `dabz`, and an Azure DevOps PAT with the Marketplace › Manage scope and the shortest expiry
-    - each release: version bump, CHANGELOG entry, then `read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT`, so the token never lands in shell history; revoke the PAT after publishing
+    - each release: version bump, CHANGELOG entry, then `(read -rs VSCE_PAT && [ -n "$VSCE_PAT" ] && export VSCE_PAT && pnpm run marketplace:publish)`. The token never lands in shell history, the subshell drops it however the command ends (Ctrl-C included), and an empty input stops before vsce can prompt for and store a PAT. Revoke the PAT after publishing
     - under "If the PAT route has stopped working:" a dated note on the global-PAT retirement, plus the Entra ID command `pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"` and a reminder to unset `AZURE_*` variables
   - A line near the top: "Questions and feedback: use the Q & A tab on this Marketplace page."
   - The README has no relative markdown links or images. `vsce package` rejects them when there is no `repository` field.
