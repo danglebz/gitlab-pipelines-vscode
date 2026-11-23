@@ -1,5 +1,10 @@
 # Spec: Marketplace publishing readiness (0.2.0)
 
+> **Status, 2026-11-23: Marketplace publishing dropped.** The user decided not to publish. The extension ships as a private `.vsix` from `pnpm package`.
+> - **Still in force:** AC-1 (now six files, no `LICENSE`), AC-4, AC-6, AC-8, AC-9, RF-1, RF-4, RF-5; AC-2 only for `icon`, `private`, `publisher` and no `repository`/`bugs`/`homepage`; AC-7 only for the affiliation notice and no relative links.
+> - **Dropped:** AC-3 (license back to `UNLICENSED`, `LICENSE` removed), AC-5 and the `marketplace:publish` script, the Marketplace parts of AC-2 (`preview`, `galleryBanner`) and AC-7 (Marketplace install, Q & A line, Publishing section), RF-2 and RF-3 as publish checks, threats T1 and T4.
+> - Acceptance tests now live in `test/package.acceptance.test.ts`.
+
 Make the GitLab Pipelines (Multi-Instance) extension ready to publish to the VS Code Marketplace under the publisher `dabz`. After this branch, a maintainer who owns the publisher and a PAT can publish with one command. Nothing private ships in the `.vsix`, and the public listing has a license, an icon, a changelog and an affiliation notice.
 
 ## Acceptance criteria

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-23.
+Superseded, 2026-11-23. The extension is no longer published to the VS Code Marketplace, so there is no public listing to protect. The practical parts stay: `--allow-missing-repository` keeps `vsce package` from prompting, and the README keeps only absolute links because a relative one still makes `vsce package` fail without a repository.
 
 ## Context
 
@@ -17,7 +17,7 @@ The source of this extension lives on a self-hosted GitLab instance. The extensi
 
 - `package.json` has no `repository`, `bugs` or `homepage` field.
 - The `package` script keeps `--allow-missing-repository`, so packaging never prompts.
-- `README.md` uses only absolute `https://` links and `#` anchors, and no images. `test/marketplace.acceptance.test.ts` checks this (AC-7, RF-5).
+- `README.md` uses only absolute `https://` links and `#` anchors, and no images. `test/package.acceptance.test.ts` checks this (AC-7, RF-5).
 
 ## Consequences
 
