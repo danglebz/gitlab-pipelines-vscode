@@ -86,7 +86,9 @@ Run `make` to list the shortcuts. The underlying commands:
 pnpm install
 pnpm watch        # then press F5 in VS Code to start an Extension Development Host
 pnpm typecheck
+pnpm lint         # Oxlint, including type-aware rules such as no-floating-promises (config in .oxlintrc.json)
 pnpm test         # unit tests, plus acceptance tests for the package contents and docs
+pnpm check        # typecheck, lint and test, in that order
 GITLAB_URL=https://gitlab.example.com GITLAB_TOKEN=glpat-… pnpm smoke   # client check against a real instance (GET only)
 ```
 
@@ -107,7 +109,7 @@ Code layout:
 
 ### CI
 
-`.gitlab-ci.yml` runs `typecheck`, `test`, SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days.
+`.gitlab-ci.yml` runs `typecheck`, `lint`, `test`, SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days.
 
 ## License and security
 

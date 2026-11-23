@@ -6,7 +6,7 @@ include:
   - template: Jobs/Secret-Detection.gitlab-ci.yml
 
 stages:
-  - test # typecheck, test, and the SAST and Secret Detection template jobs run in parallel
+  - test # typecheck, lint, test, and the SAST and Secret Detection template jobs run in parallel
   - package
 
 default:
@@ -30,6 +30,12 @@ typecheck:
   stage: test
   script:
     - pnpm typecheck
+
+lint:
+  extends: .pnpm
+  stage: test
+  script:
+    - pnpm lint
 
 test:
   extends: .pnpm
