@@ -108,3 +108,8 @@ Code layout:
 ### CI
 
 `.gitlab-ci.yml` runs `typecheck`, `test`, SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days.
+
+## License and security
+
+Proprietary, all rights reserved. The terms are in `LICENSE.md` in the source repository.
+To report a security problem privately, and to see how the extension stores tokens and which hosts it talks to, read `SECURITY.md` there.
