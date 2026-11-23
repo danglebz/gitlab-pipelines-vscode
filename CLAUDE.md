@@ -1,0 +1,29 @@
+## Team
+- Stack: VS Code extension (engine `^1.90.0`) · TypeScript 7 (strict, no emit, `.ts` import specifiers) · esbuild bundle → `dist/extension.js` (CJS, `vscode` external) · Node ≥ 22 (`.nvmrc` 22) · pnpm 10 · tests on `node:test`, which runs `.ts` directly · packaged with `@vscode/vsce`
+- Layout: single app. `src/` extension code (entry `src/extension.ts`) · `test/` unit tests · `scripts/smoke.ts` live-API check · `media/` icons · `package.json` `contributes` declares the views, commands, menus and settings
+- Commands: install `pnpm install` · dev `pnpm watch`, then F5 "Run Extension" · build `pnpm build` · typecheck `pnpm typecheck` · lint — (no lint script) · test `pnpm test` · e2e — (none; `GITLAB_URL=… GITLAB_TOKEN=… pnpm smoke` is a GET-only check against a real instance) · package `pnpm package` · publish (human only) `VSCE_PAT=… pnpm run marketplace:publish`
+- Ownership:
+  - frontend: `src/tree.ts`, `src/statusBar.ts`, `src/jobLog.ts`, `src/commands.ts`, `src/notifier.ts`, `src/status.ts`, `src/extension.ts`, `media/**`, `package.json` (`contributes`)
+  - backend: `src/gitlab.ts`, `src/dashboard.ts`, `src/accounts.ts`, `src/config.ts`, `src/leader.ts`, `src/logFormat.ts`, `src/util.ts`
+  - `test/*.test.ts`: owned by whoever owns the module under test (today all backend: logFormat, util, gitlab)
+  - qa: `test/*.acceptance.test.ts`, `scripts/smoke.ts` and future e2e tests (acceptance and e2e tests; unit tests belong to the owner of the code next to them)
+  - sre: `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, Marketplace metadata)
+  - tech-writer: `README.md`, `CHANGELOG.md`, `LICENSE`, `docs/adr/**`
+- Environments: local Extension Development Host (F5) · staging — (try the `.vsix` from `pnpm package` with `code --install-extension`) · prod VS Code Marketplace, publisher `dabz`, via `pnpm run marketplace:publish` (only a human runs it; prod changes need human approval)
+- Docs live in: `README.md` (features, settings table, development, publishing, code layout; it is also the Marketplace page) · `CHANGELOG.md` · specs in `docs/specs/`
+- Glossary: `GLOSSARY.md (created by /team-feature on the first settled term)` (domain terms; the lead updates it in /team-feature) · ADRs: `docs/adr/` (tech-writer)
+- Design: `DESIGN.md` (component, copy and vocabulary rules; /team-feature and /team-consistency write it, ux and frontend follow it)
+- Project rules:
+  - One version per feature branch: the branch's first commit bumps `version` in `package.json` (semver: patch for fixes, minor for features) and every commit on the branch carries it. Subject format: `vX.Y.Z: <type>(<scope>): <summary>`, e.g. `v0.2.0: feat(package): add Marketplace metadata`
+  - Every version bump adds a `## <semver> - <YYYY-MM-DD>` entry at the top of `CHANGELOG.md`
+  - No agent runs `pnpm run marketplace:publish`, `vsce publish` or `vsce login`. Publishing is a human action
+  - Only the files allowlisted in `.vscodeignore` ship in the `.vsix`. A new runtime file needs a `!` line there, and `test/marketplace.acceptance.test.ts` guards the list
+  - `package.json` has no `repository`, `bugs` or `homepage` field, and nothing in the package mentions internal hostnames or company names. `README.md` has no relative links or images
+  - `src/gitlab.ts`, `src/logFormat.ts`, `src/util.ts` and `src/leader.ts` must not import `vscode`, because `pnpm test` and `pnpm smoke` run them in plain Node
+  - Relative imports keep the `.ts` extension (`./gitlab.ts`)
+  - Tokens live only in SecretStorage (`src/accounts.ts`). They never go in settings, globalState, logs or test fixtures
+  - `pnpm smoke` makes GET requests only. Never add retry, cancel or play calls to it
+  - Write actions (retry, cancel, play) stay gated on `;rw;` in the tree item's `contextValue` and on `gitlabPipelines.confirmActions`
+  - A new setting goes in three places: `package.json` `contributes.configuration`, `src/config.ts` and the Settings table in README
+  - UI strings, comments and test data are in English
+  - `dist/` and `*.vsix` are build output (gitignored). Never commit them
