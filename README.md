@@ -5,6 +5,8 @@ It isn't tied to the repo you have open, unlike the official GitLab Workflow ext
 
 Not affiliated with or endorsed by GitLab Inc.
 
+Questions and feedback: use the Q & A tab on this Marketplace page.
+
 ## Features
 
 - **One dashboard for every account**: account → project → pipeline → stage → job, with projects sorted by their latest pipeline and refreshed automatically.
@@ -27,13 +29,17 @@ In VS Code, open the Extensions view, search for "GitLab Pipelines (Multi-Instan
 code --install-extension dabz.gitlab-pipelines-multi
 ```
 
-### From source
+### From a local build (.vsix)
+
+Use this if you built the extension yourself.
 
 ```bash
 pnpm install
 pnpm package                                   # produces gitlab-pipelines-multi-<version>.vsix
-code --install-extension gitlab-pipelines-multi-*.vsix   # the glob matches every .vsix here, so delete older ones first
+code --install-extension gitlab-pipelines-multi-*.vsix
 ```
+
+The glob matches every .vsix in this folder, so delete older ones first.
 
 ## Adding an account
 
@@ -78,7 +84,7 @@ Jobs are only fetched for pipelines you have expanded. Unfocused VS Code windows
 - Personal Access Tokens only (no OAuth). For instances behind SSO / Cloudflare Access, `/api/v4` must be reachable with a token alone.
 - For self-signed TLS certificates, add the CA to the system Keychain; VS Code uses the system certificates.
 
-## Development
+## Development (maintainers)
 
 ```bash
 pnpm install
@@ -103,21 +109,27 @@ Code layout:
 One-time setup:
 
 1. Create the publisher `dabz` on the [Visual Studio Marketplace publisher management page](https://marketplace.visualstudio.com/manage).
-2. Create an Azure DevOps Personal Access Token (organization: all accessible organizations) with the **Marketplace › Manage** scope.
-
-Note, checked on 2026-11-23: publishing with a PAT needs a *global* Azure DevOps PAT, which is the "All accessible organizations" setting above. Azure DevOps is retiring global PATs. The [VS Code publishing docs](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) give December 1, 2026, while the Azure DevOps blog says the retirement was postponed to January 27, 2027. When the PAT route stops working, sign in with the Azure CLI (`az login`) as the account that owns the publisher, then publish with Microsoft Entra ID instead of a PAT:
-
-```bash
-pnpm run package && pnpm exec vsce publish --azure-credential --packagePath gitlab-pipelines-multi-<version>.vsix
-```
+2. Create an Azure DevOps Personal Access Token (organization: all accessible organizations) at [dev.azure.com](https://dev.azure.com): User settings › Personal access tokens › New Token › Show all scopes › Marketplace › Manage. When you create it, choose the shortest expiry. Skip this step if you publish with Microsoft Entra ID (see below).
 
 For each release:
 
 1. Bump `version` in `package.json` and add a matching entry at the top of `CHANGELOG.md`.
-2. Run the publish script with the token in the environment:
+2. Run the publish script. Paste the token when the shell waits for input (nothing is shown as you type), then press Enter:
 
    ```bash
-   VSCE_PAT=… pnpm run marketplace:publish
+   read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT
    ```
 
-The script first runs `pnpm run package`, which makes a production build and writes `gitlab-pipelines-multi-<version>.vsix`. It then publishes exactly that file, so a leftover `.vsix` from an older version is never uploaded. Keep the token in `VSCE_PAT` or in the store that `vsce login` manages. Never write it into a file, and never pass it with `--pat`.
+   `read -rs` reads the token without echoing it, and keeps it out of your shell history. Never put `VSCE_PAT` in a shell startup file. Revoke the PAT after publishing.
+
+The script first runs `pnpm run package`, which makes a production build and writes `gitlab-pipelines-multi-<version>.vsix`. It then publishes exactly that file, so a leftover `.vsix` from an older version is never uploaded. It takes the token from `VSCE_PAT` (or from the store that `vsce login` manages). Never write the token into a file, and never pass it with `--pat`.
+
+If the PAT route has stopped working:
+
+Note, checked on 2026-11-23: publishing with a PAT needs a *global* Azure DevOps PAT. That is the "All accessible organizations" setting in step 2 of the one-time setup. Azure DevOps is retiring global PATs. The [VS Code publishing docs](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) give December 1, 2026. The Azure DevOps blog says the retirement was postponed to January 27, 2027.
+
+Sign in first with `az login`, as the account that owns the publisher. Also unset any `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` or `AZURE_CLIENT_SECRET` variables first, so vsce uses that sign-in. Then publish with Microsoft Entra ID instead of a PAT:
+
+```bash
+pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"
+```
