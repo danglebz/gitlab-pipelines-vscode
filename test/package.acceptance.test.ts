@@ -1,13 +1,15 @@
-// Acceptance tests for docs/specs/marketplace-publish.md (AC-1..AC-8, review focus RF-1..RF-5).
-// AC-9 (`pnpm package` run) is checked by hand and is not part of `pnpm test`.
+// Acceptance tests for the private .vsix package: what `vsce` puts in it, what the manifest says,
+// and what the README and CHANGELOG say (AC-1, AC-2, AC-4, AC-6..AC-8, review focus RF-1, RF-2, RF-4, RF-5).
+// The extension is not published anywhere; it ships as a `.vsix` built with `pnpm package`.
+// A packaging run (`pnpm package`) is checked by hand and is not part of `pnpm test`.
 //
-// Seams (from the spec):
+// Seams:
 //   S1 manifest      package.json, read with JSON.parse
 //   S2 package list  `vsce ls --no-dependencies`, spawned from the test
 //   S3 shipped files the listed files, read from disk
 //
-// Every expected value below comes from the spec (or from the standard MIT text / PNG format),
-// never from the code under test. Nothing is mocked: the real vsce and the real files are used.
+// Every expected value below comes from the spec or the PNG format, never from the code under test.
+// Nothing is mocked: the real vsce and the real files are used.
 // All I/O happens inside the test bodies; the S2 package list is computed once and shared.
 //
 // CI runs `pnpm test` in a herokuish `/app` copy of the repo with Node 26, where `.git` may be missing.
@@ -32,7 +34,6 @@ const PACKAGED_FILES = [
   'package.json',
   'README.md',
   'CHANGELOG.md',
-  'LICENSE',
   'dist/extension.js',
   'media/pipeline.svg',
   'media/icon.png',
@@ -45,22 +46,8 @@ const AFFILIATION_NOTICE = 'Not affiliated with or endorsed by GitLab Inc.';
 const EXCLUDE_PROJECTS_DESCRIPTION =
   'Project or namespace paths to hide, e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard).';
 
-const PUBLISH_SCRIPT = 'marketplace:publish';
-
-/** AC-7: the README line that tells readers where to ask questions. */
-const FEEDBACK_LINE = 'Questions and feedback: use the Q & A tab on this Marketplace page.';
-
-/**
- * AC-7: the release command. It runs in a subshell, so the token is dropped however the command ends (Ctrl-C included).
- * The token is read without echo, so it never lands in shell history. An empty input stops before vsce can prompt for and store a PAT.
- */
-const RELEASE_COMMAND = '(read -rs VSCE_PAT && [ -n "$VSCE_PAT" ] && export VSCE_PAT && pnpm run marketplace:publish)';
-
-/** AC-7: the Microsoft Entra ID route, for when the PAT route has stopped working. */
-const ENTRA_COMMAND = `pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"`;
-
-/** AC-7: the sentence that introduces the Entra route. */
-const PAT_FALLBACK_INTRO = 'If the PAT route has stopped working:';
+/** RF-2: the package script, exact text. The production build runs first; the license check is skipped because the extension is UNLICENSED. */
+const PACKAGE_SCRIPT = 'node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license';
 
 // ---------------------------------------------------------------------------------------------
 // S1: manifest
@@ -70,8 +57,6 @@ interface Manifest {
   version?: unknown;
   license?: unknown;
   icon?: unknown;
-  preview?: unknown;
-  galleryBanner?: unknown;
   publisher?: unknown;
   private?: unknown;
   scripts?: Record<string, string>;
@@ -88,19 +73,6 @@ function script(name: string): string {
   const value = readManifest().scripts?.[name];
   assert.equal(typeof value, 'string', `package.json scripts["${name}"] is missing`);
   return value as string;
-}
-
-/**
- * Resolve `$npm_package_version` / `${npm_package_version}` to the current version, the way
- * `pnpm run` does, and return the file name given to `--packagePath` (quotes stripped).
- */
-function publishPackagePath(): string {
-  const { version } = readManifest();
-  assert.equal(typeof version, 'string', 'package.json version is missing');
-  const resolved = script(PUBLISH_SCRIPT).replaceAll('${npm_package_version}', version as string).replaceAll('$npm_package_version', version as string);
-  const match = /--packagePath(?:\s+|=)(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(resolved);
-  assert.ok(match, `scripts["${PUBLISH_SCRIPT}"] has no --packagePath: ${resolved}`);
-  return (match[1] ?? match[2] ?? match[3]) as string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -316,7 +288,7 @@ function originHost(): string | undefined {
 // Acceptance criteria
 // ---------------------------------------------------------------------------------------------
 
-test('AC-1: the package contains exactly the seven runtime files, no more and no fewer', () => {
+test('AC-1: the package contains exactly the six runtime files, no more and no fewer', () => {
   const listed = packagedFiles();
   const missing = PACKAGED_FILES.filter((file) => !listed.includes(file));
   const unexpected = listed.filter((file) => !PACKAGED_FILES.includes(file));
@@ -324,27 +296,20 @@ test('AC-1: the package contains exactly the seven runtime files, no more and no
   assert.equal(listed.length, PACKAGED_FILES.length, `a file is listed twice: ${listed.join(', ')}`);
 });
 
-test('AC-2: the manifest has the Marketplace metadata and no repository, bugs or homepage', () => {
+test('AC-2: the manifest is private and UNLICENSED, has the icon, and no store or repository fields', () => {
   const manifest = readManifest();
   assert.equal(manifest.version, '0.2.0');
-  assert.equal(manifest.license, 'MIT');
+  assert.equal(manifest.license, 'UNLICENSED');
   assert.equal(manifest.icon, 'media/icon.png');
-  assert.equal(manifest.preview, true);
-  assert.deepEqual(manifest.galleryBanner, { color: '#24292f', theme: 'dark' });
   assert.equal(manifest.publisher, 'dabz');
   assert.equal(manifest.private, true);
-  for (const key of ['repository', 'bugs', 'homepage']) {
+  for (const key of ['preview', 'galleryBanner', 'repository', 'bugs', 'homepage']) {
     assert.equal(Object.hasOwn(manifest, key), false, `package.json must not have a "${key}" field`);
   }
-});
-
-test('AC-3: LICENSE is the standard MIT text with the copyright line for DABz', () => {
-  const license = readShipped('LICENSE');
-  assert.equal(license.split(/\r?\n/)[0], 'MIT License');
-  assert.ok(license.includes('Copyright (c) 2026 DABz'), 'missing "Copyright (c) 2026 DABz"');
-  // Two sentences that are in the standard MIT text and nowhere else.
-  assert.ok(license.includes('Permission is hereby granted, free of charge, to any person obtaining a copy'));
-  assert.ok(license.includes('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND'));
+  const scripts = manifest.scripts ?? {};
+  assert.equal(Object.hasOwn(scripts, 'marketplace:publish'), false, 'package.json must not have a "marketplace:publish" script');
+  const publishing = Object.entries(scripts).filter(([, command]) => /\bvsce\s+(publish|login)\b/.test(command)).map(([name]) => name);
+  assert.deepEqual(publishing, [], 'no script may run vsce publish or vsce login');
 });
 
 test('AC-4: media/icon.png is a 256x256 PNG', () => {
@@ -380,30 +345,6 @@ test('AC-4: the icon is white strokes on a #24292f rounded square, with no other
   for (const [x, y] of [[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1]]) {
     assert.ok(at(x, y)[3] < 255, `corner pixel (${x}, ${y}) is opaque, so the square is not rounded`);
   }
-});
-
-test('AC-5: marketplace:publish runs pnpm run package, then vsce publish on the current version\'s .vsix', () => {
-  const publish = script(PUBLISH_SCRIPT);
-  assert.match(publish, /pnpm run package\s*&&\s*vsce publish\b/, 'the build must run first, and a failed build must stop the publish');
-  const { version } = readManifest();
-  assert.equal(publishPackagePath(), `gitlab-pipelines-multi-${version}.vsix`);
-});
-
-test('AC-5: the publish script carries no token and no --pat or -p flag', () => {
-  const publish = script(PUBLISH_SCRIPT);
-  assert.doesNotMatch(publish, /--pat\b/, 'a token must come from VSCE_PAT, never from --pat');
-  assert.doesNotMatch(publish, /(^|\s)-p(\s|=|$)/, 'a token must come from VSCE_PAT, never from -p');
-  assert.doesNotMatch(publish, /VSCE_PAT\s*=/, 'no inline VSCE_PAT assignment');
-  assert.doesNotMatch(publish, /glpat-|\b[a-z2-7]{52}\b/i, 'the script text looks like it holds a token');
-});
-
-test('AC-5: the package script builds for production and no longer skips the license check', () => {
-  const pack = script('package');
-  assert.doesNotMatch(pack, /--skip-license/);
-  assert.match(pack, /vsce package\b/);
-  assert.match(pack, /--no-dependencies/);
-  assert.match(pack, /--allow-missing-repository/, 'without a repository field vsce would otherwise prompt');
-  assert.doesNotMatch(script(PUBLISH_SCRIPT), /--skip-license/);
 });
 
 test('AC-6: no packaged file contains "example-corp" in any case', () => {
@@ -457,82 +398,23 @@ test('AC-7: the README shows the affiliation notice before its first ## heading'
   assert.ok(readme.slice(0, firstSection).includes(AFFILIATION_NOTICE), `the notice "${AFFILIATION_NOTICE}" must appear above the first ## heading`);
 });
 
-test('AC-7: the README has the exact Questions and feedback line before ## Features', () => {
-  const lines = readShipped('README.md').split(/\r?\n/);
-  const feedback = lines.findIndex((line) => line.trim() === FEEDBACK_LINE);
-  const features = headingLines(lines).find((h) => h.level === 2 && h.text === 'Features');
-  assert.notEqual(feedback, -1, `no line reads exactly "${FEEDBACK_LINE}"`);
-  assert.ok(features, 'README has no "## Features" heading');
-  assert.ok(feedback < features.index, `the line "${FEEDBACK_LINE}" must come before "## Features"`);
-});
-
-test('AC-7: Install gives "### From the Marketplace" first, then "### From a local build (.vsix)"', () => {
+test('AC-7: Install gives the pnpm package build and the code --install-extension line for the .vsix', () => {
   const install = markdownSection(readShipped('README.md'), /^Install$/, 2);
-  const headings = headingLines(install.split('\n')).filter((h) => h.level === 3).map((h) => h.text);
-  const marketplace = headings.indexOf('From the Marketplace');
-  const local = headings.indexOf('From a local build (.vsix)');
-  assert.notEqual(marketplace, -1, 'Install lacks "### From the Marketplace"');
-  assert.notEqual(local, -1, 'Install lacks "### From a local build (.vsix)"');
-  assert.ok(marketplace < local, 'the Marketplace install must come before the local .vsix route');
-
-  assert.ok(
-    markdownSection(install, /^From the Marketplace$/, 3).includes('code --install-extension dabz.gitlab-pipelines-multi'),
-    'the Marketplace install lacks `code --install-extension dabz.gitlab-pipelines-multi`',
-  );
-  assert.ok(markdownSection(install, /^From a local build \(\.vsix\)$/, 3).includes('.vsix'), 'the local build route no longer mentions the .vsix');
+  assert.ok(install.includes('pnpm package'), 'Install lacks `pnpm package`');
+  assert.ok(install.includes('code --install-extension gitlab-pipelines-multi-*.vsix'), 'Install lacks `code --install-extension gitlab-pipelines-multi-*.vsix`');
 });
 
-test('AC-7: the maintainer section is "## Development (maintainers)" and has a "### Publishing" subsection', () => {
-  const readme = readShipped('README.md');
-  const developmentHeadings = headingLines(readme.split(/\r?\n/))
+test('AC-7: the README has a "## Development" section', () => {
+  const headings = headingLines(readShipped('README.md').split(/\r?\n/))
     .filter((h) => h.level === 2 && h.text.startsWith('Development'))
     .map((h) => h.text);
-  assert.deepEqual(developmentHeadings, ['Development (maintainers)']);
-  const development = markdownSection(readme, /^Development \(maintainers\)$/, 2);
-  assert.ok(markdownSection(development, /^Publishing$/, 3).length > 0, '"### Publishing" is empty');
+  assert.deepEqual(headings, ['Development']);
 });
 
-test('AC-7: Publishing has the one-time setup and the release steps', () => {
-  const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
-  const publishing = markdownSection(development, /^Publishing$/, 3);
-  assert.ok(publishing.includes('dabz'), 'one-time setup: create publisher dabz');
-  assert.ok(publishing.includes('Azure DevOps'), 'one-time setup: Azure DevOps PAT');
-  assert.match(publishing, /Marketplace\s*(›|>|->)\s*Manage/, 'one-time setup: the Marketplace › Manage scope');
-  assert.match(publishing, /\bexpir/i, 'one-time setup: the shortest expiry');
-  assert.ok(publishing.includes('CHANGELOG'), 'each release: CHANGELOG entry');
-  assert.match(publishing, /\bversion\b/i, 'each release: version bump');
-  assert.match(publishing, /\brevoke\b/i, 'each release: revoke the PAT after publishing');
-});
-
-test('AC-7: the release command is a subshell that reads the token with read -rs and refuses an empty one', () => {
-  const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
-  const publishing = markdownSection(development, /^Publishing$/, 3);
-  assert.ok(publishing.includes(RELEASE_COMMAND), `Publishing lacks the release command: ${RELEASE_COMMAND}`);
-});
-
-test('AC-7: the README never says unset VSCE_PAT, because the subshell drops the token however the command ends', () => {
-  assert.doesNotMatch(readShipped('README.md'), /unset\s+VSCE_PAT/);
-});
-
-test('AC-7: the README has no VSCE_PAT= assignment anywhere, so no token can sit on a command line', () => {
-  assert.doesNotMatch(readShipped('README.md'), /VSCE_PAT\s*=/);
-});
-
-test('AC-7: under "If the PAT route has stopped working:" a dated note and the Entra ID command come after the release command', () => {
-  const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
-  const publishing = markdownSection(development, /^Publishing$/, 3);
-  const release = publishing.indexOf(RELEASE_COMMAND);
-  const intro = publishing.indexOf(PAT_FALLBACK_INTRO);
-  const entra = publishing.indexOf(ENTRA_COMMAND);
-  assert.notEqual(release, -1, 'Publishing lacks the release command');
-  assert.notEqual(intro, -1, `Publishing lacks the sentence "${PAT_FALLBACK_INTRO}"`);
-  assert.notEqual(entra, -1, `Publishing lacks the Entra ID command: ${ENTRA_COMMAND}`);
-  assert.ok(release < intro, 'the PAT fallback must come after the release command');
-  assert.ok(intro < entra, 'the Entra ID command must come under the PAT fallback sentence');
-  assert.ok(release < entra, 'the Entra ID command must come after the release command');
-  const fallback = publishing.slice(intro);
-  assert.match(fallback, /\b20\d{2}\b/, 'the note on the global-PAT retirement must be dated');
-  assert.ok(fallback.includes('AZURE_'), 'remind the reader to unset the AZURE_* variables');
+test('AC-7: the README does not mention the Marketplace, VSCE_PAT or marketplace:publish', () => {
+  const readme = readShipped('README.md');
+  assert.doesNotMatch(readme, /marketplace/i, 'the extension is not published to a Marketplace');
+  assert.doesNotMatch(readme, /VSCE_PAT/, 'there is no publish token any more');
 });
 
 test('AC-7: the README has no relative markdown links or images', () => {
@@ -559,12 +441,16 @@ test('AC-8: the CHANGELOG has the 0.2.0, 0.1.2 and 0.1.1 entries, newest first',
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b), 'entries 0.2.0, 0.1.2 and 0.1.1 must appear in that order');
 
   const body = (heading: string) => entries.find((entry) => entry.heading === heading)?.body ?? '';
-  assert.match(body(wanted[0]), /marketplace/i, '0.2.0 is the first release on the VS Code Marketplace');
+  assert.ok(body(wanted[0]).length > 0, '0.2.0 needs a summary');
   assert.match(body(wanted[1]), /maintenance|no change|unchanged|not change/i, '0.1.2 is a maintenance release with no change to the extension');
   assert.ok(body(wanted[2]).length >= 20, '0.1.1 needs a short summary of the initial release');
 
   const versions = entries.map((entry) => entry.version);
   assert.deepEqual(versions, [...versions].sort((a, b) => compareSemver(b, a)), 'entries must be ordered newest first');
+});
+
+test('AC-8: the CHANGELOG does not mention the Marketplace', () => {
+  assert.doesNotMatch(readShipped('CHANGELOG.md'), /marketplace/i, 'the extension is not published to a Marketplace');
 });
 
 test('AC-8: the first CHANGELOG entry is the version in package.json', () => {
@@ -574,7 +460,7 @@ test('AC-8: the first CHANGELOG entry is the version in package.json', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Review focus (spec "Review focus" 1-5)
+// Review focus (RF-1, RF-2, RF-4, RF-5)
 // ---------------------------------------------------------------------------------------------
 
 test('RF-1: nothing private ships: no src, tests, docs, .team, CLAUDE.md, DESIGN.md, source map, .env or .vsix', () => {
@@ -591,21 +477,8 @@ test('RF-1: nothing private ships: no src, tests, docs, .team, CLAUDE.md, DESIGN
   assert.deepEqual(offenders, []);
 });
 
-test('RF-2: publishing always rebuilds for production first', () => {
-  const publish = script(PUBLISH_SCRIPT);
-  const pack = script('package');
-  assert.ok(publish.includes('pnpm run package'), 'the publish script must run `pnpm run package`');
-  assert.ok(publish.indexOf('pnpm run package') < publish.indexOf('vsce publish'), '`pnpm run package` must come before `vsce publish`');
-  assert.match(pack, /node esbuild\.mjs\s+--production\b/, 'the package script must pass --production to esbuild');
-  assert.ok(pack.indexOf('--production') < pack.indexOf('vsce package'), 'the production build must run before `vsce package`');
-  assert.doesNotMatch(pack, /--watch/);
-});
-
-test('RF-3: the publish script names the .vsix of the current version, not a glob', () => {
-  const packagePath = publishPackagePath();
-  assert.doesNotMatch(packagePath, /[*?[\]{}]/, `--packagePath must not be a glob: ${packagePath}`);
-  assert.match(packagePath, /^gitlab-pipelines-multi-\d+\.\d+\.\d+\.vsix$/);
-  assert.equal(packagePath, `gitlab-pipelines-multi-${readManifest().version}.vsix`);
+test('RF-2: the package script always rebuilds for production first, so a dev bundle from pnpm watch never ships', () => {
+  assert.equal(script('package'), PACKAGE_SCRIPT);
 });
 
 test('RF-4: a version bump comes with a CHANGELOG entry for that version', () => {

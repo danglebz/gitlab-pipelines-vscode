@@ -5,13 +5,8 @@
   "version": "0.2.0",
   "publisher": "dabz",
   "private": true,
-  "license": "MIT",
+  "license": "UNLICENSED",
   "icon": "media/icon.png",
-  "preview": true,
-  "galleryBanner": {
-    "color": "#24292f",
-    "theme": "dark"
-  },
   "engines": {
     "vscode": "^1.90.0",
     "node": ">=22"
@@ -471,8 +466,7 @@
     "typecheck": "tsc -p .",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
     "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.ts",
-    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository",
-    "marketplace:publish": "pnpm run package && vsce publish --no-dependencies --packagePath gitlab-pipelines-multi-$npm_package_version.vsix"
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
