@@ -67,6 +67,6 @@ Evidence, from the job 42428 log:
 | # | Action | Owner | Status |
 |---|---|---|---|
 | 1 | Disable the Auto DevOps Code Quality job in this project | maintainer | done (MR !1) |
-| 2 | Ask the GitLab admin to set `CODE_QUALITY_DISABLED=true` as an instance-wide CI variable, so every Auto DevOps project stops failing the same way | maintainer → GitLab admin | open |
-| 3 | Replace Auto DevOps with a CI file built for this extension: typecheck, test and package jobs (keeping the `.vsix` as an artifact), plus the SAST and Secret Detection templates; drop the container `build` and `container_scanning` jobs, which do nothing for an extension | maintainer | proposed |
+| 2 | Ask the GitLab admin to set `CODE_QUALITY_DISABLED=true` as an instance-wide CI variable, so every Auto DevOps project stops failing the same way | GitLab admin | done (instance CI variable, 2026-11-23) |
+| 3 | Replace Auto DevOps with a CI file built for this extension: typecheck, test and package jobs (keeping the `.vsix` as an artifact), plus the SAST and Secret Detection templates; drop the container `build` and `container_scanning` jobs, which do nothing for an extension | maintainer | done (v0.2.1, `feat/extension-ci`) |
 | 4 | Consider a feature for this extension: notify when an allowed-to-fail job fails, not only when the pipeline fails | maintainer | idea |

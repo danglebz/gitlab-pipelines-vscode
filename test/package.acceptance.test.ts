@@ -298,7 +298,6 @@ test('AC-1: the package contains exactly the six runtime files, no more and no f
 
 test('AC-2: the manifest is private and UNLICENSED, has the icon, and no store or repository fields', () => {
   const manifest = readManifest();
-  assert.equal(manifest.version, '0.2.0');
   assert.equal(manifest.license, 'UNLICENSED');
   assert.equal(manifest.icon, 'media/icon.png');
   assert.equal(manifest.publisher, 'dabz');
