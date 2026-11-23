@@ -4,17 +4,14 @@ All notable changes to this extension are documented in this file. The format fo
 
 ## 0.2.0 - 2026-11-23
 
-First release on the VS Code Marketplace.
-
 ### Added
 
-- Released under the MIT license.
-- An extension icon and a dark banner on the Marketplace page.
-- The Marketplace page marks the extension as a Preview while it is on 0.x.
-- A "Not affiliated with or endorsed by GitLab Inc." notice on the Marketplace page.
+- An extension icon.
+- A "Not affiliated with or endorsed by GitLab Inc." notice in the README.
 
 ### Changed
 
+- The package now contains only the files the extension needs at runtime.
 - The example namespace in the `gitlabPipelines.excludeProjects` setting description is now `acme/sandbox`.
 
 ## 0.1.2 - 2026-11-23
@@ -23,7 +20,7 @@ Maintenance release with no changes to the extension.
 
 ## 0.1.1 - 2026-11-23
 
-Initial release, before the Marketplace listing.
+Initial release.
 
 ### Added
 
