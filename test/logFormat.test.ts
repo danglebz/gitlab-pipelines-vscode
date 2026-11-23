@@ -75,9 +75,9 @@ test('formatDuration', () => {
 });
 
 test('isExcluded: exact path, namespace prefix, glob', () => {
-  assert.ok(isExcluded('example-corp/billing', ['example-corp/billing']));
-  assert.ok(isExcluded('example-corp/sandbox/foo', ['example-corp/sandbox']));
-  assert.ok(!isExcluded('example-corp/sandbox-2', ['example-corp/sandbox']));
+  assert.ok(isExcluded('acme/billing', ['acme/billing']));
+  assert.ok(isExcluded('acme/sandbox/foo', ['acme/sandbox']));
+  assert.ok(!isExcluded('acme/sandbox-2', ['acme/sandbox']));
   assert.ok(isExcluded('product/a-legacy', ['product/*-legacy']));
   assert.ok(!isExcluded('product/a-legacy/x', ['product/*-legacyy']));
   assert.ok(!isExcluded('a/b', ['  ']));

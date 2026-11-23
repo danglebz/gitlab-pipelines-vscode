@@ -3,6 +3,8 @@
 A VS Code extension that shows pipelines and jobs from **several self-hosted GitLab instances and accounts in one view**.
 It isn't tied to the repo you have open, unlike the official GitLab Workflow extension, which only shows the current repo's branch. The two can be used side by side.
 
+Not affiliated with or endorsed by GitLab Inc.
+
 ## Features
 
 - **One dashboard for every account**: account → project → pipeline → stage → job, with projects sorted by their latest pipeline and refreshed automatically.
@@ -19,9 +21,11 @@ It isn't tied to the repo you have open, unlike the official GitLab Workflow ext
 
 ```bash
 pnpm install
-pnpm package                                   # produces gitlab-pipelines-multi-*.vsix
+pnpm package   # writes gitlab-pipelines-multi-<version>.vsix
 code --install-extension gitlab-pipelines-multi-*.vsix
 ```
+
+The glob matches every .vsix in this folder, so delete older ones first.
 
 ## Adding an account
 
@@ -72,7 +76,7 @@ Jobs are only fetched for pipelines you have expanded. Unfocused VS Code windows
 pnpm install
 pnpm watch        # then press F5 in VS Code to start an Extension Development Host
 pnpm typecheck
-pnpm test         # unit tests for the log formatter and helpers
+pnpm test         # unit tests, plus acceptance tests for the package contents and docs
 GITLAB_URL=https://gitlab.example.com GITLAB_TOKEN=glpat-… pnpm smoke   # client check against a real instance (GET only)
 ```
 
@@ -85,3 +89,8 @@ Code layout:
 - `src/jobLog.ts`: `gitlab-job://` virtual documents with folding, outline and live refresh
 - `src/accounts.ts`: account metadata in globalState; tokens in SecretStorage
 - `src/notifier.ts`, `src/leader.ts`: notifications, and picking which window polls
+
+### Releasing a new version
+
+1. Bump `version` in `package.json` and add a matching entry at the top of `CHANGELOG.md`.
+2. Run `pnpm package` and share the resulting `gitlab-pipelines-multi-<version>.vsix`. The extension is distributed only as a `.vsix` file.
