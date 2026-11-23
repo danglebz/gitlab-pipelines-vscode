@@ -50,8 +50,11 @@ const PUBLISH_SCRIPT = 'marketplace:publish';
 /** AC-7: the README line that tells readers where to ask questions. */
 const FEEDBACK_LINE = 'Questions and feedback: use the Q & A tab on this Marketplace page.';
 
-/** AC-7: the release command. The token is read without echo and never lands in shell history. */
-const RELEASE_COMMAND = 'read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT';
+/**
+ * AC-7: the release command. It runs in a subshell, so the token is dropped however the command ends (Ctrl-C included).
+ * The token is read without echo, so it never lands in shell history. An empty input stops before vsce can prompt for and store a PAT.
+ */
+const RELEASE_COMMAND = '(read -rs VSCE_PAT && [ -n "$VSCE_PAT" ] && export VSCE_PAT && pnpm run marketplace:publish)';
 
 /** AC-7: the Microsoft Entra ID route, for when the PAT route has stopped working. */
 const ENTRA_COMMAND = `pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"`;
@@ -501,10 +504,14 @@ test('AC-7: Publishing has the one-time setup and the release steps', () => {
   assert.match(publishing, /\brevoke\b/i, 'each release: revoke the PAT after publishing');
 });
 
-test('AC-7: the release command reads the token with read -rs and unsets it afterwards', () => {
+test('AC-7: the release command is a subshell that reads the token with read -rs and refuses an empty one', () => {
   const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
   const publishing = markdownSection(development, /^Publishing$/, 3);
   assert.ok(publishing.includes(RELEASE_COMMAND), `Publishing lacks the release command: ${RELEASE_COMMAND}`);
+});
+
+test('AC-7: the README never says unset VSCE_PAT, because the subshell drops the token however the command ends', () => {
+  assert.doesNotMatch(readShipped('README.md'), /unset\s+VSCE_PAT/);
 });
 
 test('AC-7: the README has no VSCE_PAT= assignment anywhere, so no token can sit on a command line', () => {
