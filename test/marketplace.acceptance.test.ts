@@ -9,12 +9,16 @@
 // Every expected value below comes from the spec (or from the standard MIT text / PNG format),
 // never from the code under test. Nothing is mocked: the real vsce and the real files are used.
 // All I/O happens inside the test bodies; the S2 package list is computed once and shared.
+//
+// CI runs `pnpm test` in a herokuish `/app` copy of the repo with Node 26, where `.git` may be missing.
+// So no test here may depend on git, except the one AC-6 check on the host of the `origin` remote,
+// which skips itself (with a reason) when there is no repository or no remote.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -42,6 +46,18 @@ const EXCLUDE_PROJECTS_DESCRIPTION =
   'Project or namespace paths to hide, e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard).';
 
 const PUBLISH_SCRIPT = 'marketplace:publish';
+
+/** AC-7: the README line that tells readers where to ask questions. */
+const FEEDBACK_LINE = 'Questions and feedback: use the Q & A tab on this Marketplace page.';
+
+/** AC-7: the release command. The token is read without echo and never lands in shell history. */
+const RELEASE_COMMAND = 'read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT';
+
+/** AC-7: the Microsoft Entra ID route, for when the PAT route has stopped working. */
+const ENTRA_COMMAND = `pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"`;
+
+/** AC-7: the sentence that introduces the Entra route. */
+const PAT_FALLBACK_INTRO = 'If the PAT route has stopped working:';
 
 // ---------------------------------------------------------------------------------------------
 // S1: manifest
@@ -119,20 +135,32 @@ function readShipped(relativePath: string): string {
   return readFileSync(join(ROOT, relativePath), 'utf8');
 }
 
-/** The text of a Markdown section: from its heading line up to the next heading of the same or a higher level. */
+interface HeadingLine {
+  index: number;
+  level: number;
+  text: string;
+}
+
+/** Every Markdown heading, with its line index. Lines inside fenced code (for example `# comments`) are not headings. */
+function headingLines(lines: string[]): HeadingLine[] {
+  const headings: HeadingLine[] = [];
+  let fence = false;
+  lines.forEach((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const m = fence ? null : /^(#{1,6})\s+(.+?)\s*$/.exec(line);
+    if (m) headings.push({ index, level: m[1].length, text: m[2] });
+  });
+  return headings;
+}
+
+/** The text of a Markdown section: from its heading line up to the next heading of the same or a higher level. `headingPattern` is matched against the heading text, without the `#` marks. */
 function markdownSection(markdown: string, headingPattern: RegExp, level: number): string {
   const lines = markdown.split(/\r?\n/);
-  const start = lines.findIndex((line) => new RegExp(`^#{${level}}\\s+`).test(line) && headingPattern.test(line));
-  assert.notEqual(start, -1, `no level-${level} heading matching ${headingPattern}`);
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    const hashes = /^(#{1,6})\s/.exec(lines[i])?.[1];
-    if (hashes && hashes.length <= level) {
-      end = i;
-      break;
-    }
-  }
-  return lines.slice(start, end).join('\n');
+  const headings = headingLines(lines);
+  const start = headings.find((h) => h.level === level && headingPattern.test(h.text));
+  assert.ok(start, `no level-${level} heading matching ${headingPattern}`);
+  const end = headings.find((h) => h.index > start.index && h.level <= level)?.index ?? lines.length;
+  return lines.slice(start.index, end).join('\n');
 }
 
 /** Drop fenced and inline code, which markdown renderers (and vsce) do not treat as links. */
@@ -249,6 +277,39 @@ function decodePng(file: Buffer): { width: number; height: number; rgba: Uint8Ar
 }
 
 // ---------------------------------------------------------------------------------------------
+// The host of the git origin remote (AC-6, review finding F23)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The hostname in a git remote URL, lower-case: no scheme, no `user:token@`, no port, no path.
+ * Undefined when the remote has no dotted hostname (a local path, `file://`, a one-word host such as
+ * `localhost`), because a one-word host would match ordinary text.
+ */
+function hostOfRemote(remote: string): string | undefined {
+  const withoutScheme = remote.trim().replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//, '');
+  const authority = withoutScheme.split('/')[0]; // for `git@host:group/repo.git` this is `git@host:group`
+  const host = authority.slice(authority.lastIndexOf('@') + 1).split(':')[0].toLowerCase();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : undefined;
+}
+
+/**
+ * The host of `git remote get-url origin`, or undefined when there is no git repository, no `origin` remote or no git.
+ * Only the host leaves this function: CI remotes carry a job token, so the URL and git's error text are never returned or printed.
+ */
+function originHost(): string | undefined {
+  const result = spawnSync('git', ['remote', 'get-url', 'origin'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 10_000,
+    // Never find a repository above ROOT: a copy of the sources must not borrow the remote of whatever directory holds it.
+    env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(ROOT) },
+  });
+  if (result.error || result.status !== 0) return undefined;
+  return hostOfRemote(result.stdout);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Acceptance criteria
 // ---------------------------------------------------------------------------------------------
 
@@ -347,6 +408,34 @@ test('AC-6: no packaged file contains "example-corp" in any case', () => {
   assert.deepEqual(offenders, []);
 });
 
+test('AC-6: no packaged file contains a local home path (/Users/)', () => {
+  const offenders = packagedFiles().filter((file) => readFileSync(join(ROOT, file)).toString('latin1').includes('/Users/'));
+  assert.deepEqual(offenders, []);
+});
+
+test('AC-6: the git remote host is read without user, token, port or path', () => {
+  const expected = 'gitlab.example.com';
+  assert.equal(hostOfRemote('https://gitlab-ci-token:s3cr3t@GitLab.Example.com/group/repo.git'), expected);
+  assert.equal(hostOfRemote('https://user@gitlab.example.com:8443/group/repo.git'), expected);
+  assert.equal(hostOfRemote('ssh://git@gitlab.example.com:2222/group/repo.git'), expected);
+  assert.equal(hostOfRemote('git@gitlab.example.com:group/repo.git'), expected);
+  assert.equal(hostOfRemote('gitlab.example.com:group/repo.git'), expected);
+  for (const remote of ['/srv/git/repo.git', '../repo.git', 'file:///srv/git/repo.git', 'git@localhost:repo.git', '']) {
+    assert.equal(hostOfRemote(remote), undefined, 'a remote without a dotted hostname has no host to look for');
+  }
+});
+
+test('AC-6: no packaged file contains the host of the git origin remote', (t) => {
+  const host = originHost();
+  if (host === undefined) {
+    t.skip('there is no git repository, no origin remote or no dotted remote host here (for example the CI /app copy), so there is no host to look for');
+    return;
+  }
+  // The host is not printed: the failure message lists file names only.
+  const offenders = packagedFiles().filter((file) => readFileSync(join(ROOT, file)).toString('latin1').toLowerCase().includes(host));
+  assert.deepEqual(offenders, [], 'these packaged files contain the host of the origin remote');
+});
+
 test('AC-6: the excludeProjects setting description uses the acme example', () => {
   const description = readManifest().contributes?.configuration?.properties?.['gitlabPipelines.excludeProjects']?.markdownDescription;
   assert.equal(description, EXCLUDE_PROJECTS_DESCRIPTION);
@@ -365,31 +454,78 @@ test('AC-7: the README shows the affiliation notice before its first ## heading'
   assert.ok(readme.slice(0, firstSection).includes(AFFILIATION_NOTICE), `the notice "${AFFILIATION_NOTICE}" must appear above the first ## heading`);
 });
 
-test('AC-7: the Install section gives the Marketplace install first, then keeps the .vsix route', () => {
-  const install = markdownSection(readShipped('README.md'), /^##\s+Install\b/, 2);
-  const marketplace = install.indexOf('code --install-extension dabz.gitlab-pipelines-multi');
-  const vsix = install.indexOf('.vsix');
-  assert.notEqual(marketplace, -1, 'Install lacks `code --install-extension dabz.gitlab-pipelines-multi`');
-  assert.notEqual(vsix, -1, 'Install no longer mentions the .vsix route');
-  assert.ok(marketplace < vsix, 'the Marketplace install must come before the .vsix route');
+test('AC-7: the README has the exact Questions and feedback line before ## Features', () => {
+  const lines = readShipped('README.md').split(/\r?\n/);
+  const feedback = lines.findIndex((line) => line.trim() === FEEDBACK_LINE);
+  const features = headingLines(lines).find((h) => h.level === 2 && h.text === 'Features');
+  assert.notEqual(feedback, -1, `no line reads exactly "${FEEDBACK_LINE}"`);
+  assert.ok(features, 'README has no "## Features" heading');
+  assert.ok(feedback < features.index, `the line "${FEEDBACK_LINE}" must come before "## Features"`);
 });
 
-test('AC-7: the Development section has a Publishing subsection with the one-time setup and the release steps', () => {
-  const development = markdownSection(readShipped('README.md'), /^##\s+Development\b/, 2);
-  const publishing = markdownSection(development, /^###\s+Publishing\b/, 3);
+test('AC-7: Install gives "### From the Marketplace" first, then "### From a local build (.vsix)"', () => {
+  const install = markdownSection(readShipped('README.md'), /^Install$/, 2);
+  const headings = headingLines(install.split('\n')).filter((h) => h.level === 3).map((h) => h.text);
+  const marketplace = headings.indexOf('From the Marketplace');
+  const local = headings.indexOf('From a local build (.vsix)');
+  assert.notEqual(marketplace, -1, 'Install lacks "### From the Marketplace"');
+  assert.notEqual(local, -1, 'Install lacks "### From a local build (.vsix)"');
+  assert.ok(marketplace < local, 'the Marketplace install must come before the local .vsix route');
+
+  assert.ok(
+    markdownSection(install, /^From the Marketplace$/, 3).includes('code --install-extension dabz.gitlab-pipelines-multi'),
+    'the Marketplace install lacks `code --install-extension dabz.gitlab-pipelines-multi`',
+  );
+  assert.ok(markdownSection(install, /^From a local build \(\.vsix\)$/, 3).includes('.vsix'), 'the local build route no longer mentions the .vsix');
+});
+
+test('AC-7: the maintainer section is "## Development (maintainers)" and has a "### Publishing" subsection', () => {
+  const readme = readShipped('README.md');
+  const developmentHeadings = headingLines(readme.split(/\r?\n/))
+    .filter((h) => h.level === 2 && h.text.startsWith('Development'))
+    .map((h) => h.text);
+  assert.deepEqual(developmentHeadings, ['Development (maintainers)']);
+  const development = markdownSection(readme, /^Development \(maintainers\)$/, 2);
+  assert.ok(markdownSection(development, /^Publishing$/, 3).length > 0, '"### Publishing" is empty');
+});
+
+test('AC-7: Publishing has the one-time setup and the release steps', () => {
+  const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
+  const publishing = markdownSection(development, /^Publishing$/, 3);
   assert.ok(publishing.includes('dabz'), 'one-time setup: create publisher dabz');
   assert.ok(publishing.includes('Azure DevOps'), 'one-time setup: Azure DevOps PAT');
   assert.match(publishing, /Marketplace\s*(›|>|->)\s*Manage/, 'one-time setup: the Marketplace › Manage scope');
+  assert.match(publishing, /\bexpir/i, 'one-time setup: the shortest expiry');
   assert.ok(publishing.includes('CHANGELOG'), 'each release: CHANGELOG entry');
   assert.match(publishing, /\bversion\b/i, 'each release: version bump');
-  assert.ok(publishing.includes('VSCE_PAT=… pnpm run marketplace:publish'), 'each release: `VSCE_PAT=… pnpm run marketplace:publish`');
+  assert.match(publishing, /\brevoke\b/i, 'each release: revoke the PAT after publishing');
 });
 
-test('AC-7: the README shows the token only as the VSCE_PAT=… placeholder', () => {
-  const readme = readShipped('README.md');
-  const assignments = [...readme.matchAll(/VSCE_PAT=(.?)/g)].map((m) => m[1]);
-  assert.ok(assignments.length > 0, 'README should show `VSCE_PAT=…` in the release steps');
-  assert.deepEqual(assignments.filter((next) => next !== '…'), [], 'VSCE_PAT= must be followed by the placeholder …, never a value');
+test('AC-7: the release command reads the token with read -rs and unsets it afterwards', () => {
+  const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
+  const publishing = markdownSection(development, /^Publishing$/, 3);
+  assert.ok(publishing.includes(RELEASE_COMMAND), `Publishing lacks the release command: ${RELEASE_COMMAND}`);
+});
+
+test('AC-7: the README has no VSCE_PAT= assignment anywhere, so no token can sit on a command line', () => {
+  assert.doesNotMatch(readShipped('README.md'), /VSCE_PAT\s*=/);
+});
+
+test('AC-7: under "If the PAT route has stopped working:" a dated note and the Entra ID command come after the release command', () => {
+  const development = markdownSection(readShipped('README.md'), /^Development \(maintainers\)$/, 2);
+  const publishing = markdownSection(development, /^Publishing$/, 3);
+  const release = publishing.indexOf(RELEASE_COMMAND);
+  const intro = publishing.indexOf(PAT_FALLBACK_INTRO);
+  const entra = publishing.indexOf(ENTRA_COMMAND);
+  assert.notEqual(release, -1, 'Publishing lacks the release command');
+  assert.notEqual(intro, -1, `Publishing lacks the sentence "${PAT_FALLBACK_INTRO}"`);
+  assert.notEqual(entra, -1, `Publishing lacks the Entra ID command: ${ENTRA_COMMAND}`);
+  assert.ok(release < intro, 'the PAT fallback must come after the release command');
+  assert.ok(intro < entra, 'the Entra ID command must come under the PAT fallback sentence');
+  assert.ok(release < entra, 'the Entra ID command must come after the release command');
+  const fallback = publishing.slice(intro);
+  assert.match(fallback, /\b20\d{2}\b/, 'the note on the global-PAT retirement must be dated');
+  assert.ok(fallback.includes('AZURE_'), 'remind the reader to unset the AZURE_* variables');
 });
 
 test('AC-7: the README has no relative markdown links or images', () => {
@@ -407,17 +543,21 @@ test('AC-8: the CHANGELOG starts with "# Changelog" and every release heading re
   }
 });
 
-test('AC-8: the CHANGELOG has the 0.2.0 and 0.1.1 entries, newest first', () => {
+test('AC-8: the CHANGELOG has the 0.2.0, 0.1.2 and 0.1.1 entries, newest first', () => {
   const entries = changelogEntries(readShipped('CHANGELOG.md'));
-  const v020 = entries.find((entry) => entry.heading === '## 0.2.0 - 2026-11-23');
-  const v011 = entries.find((entry) => entry.heading === '## 0.1.1 - 2026-11-23');
-  assert.ok(v020, 'missing "## 0.2.0 - 2026-11-23"');
-  assert.ok(v011, 'missing "## 0.1.1 - 2026-11-23"');
-  assert.match(v020.body, /marketplace/i, '0.2.0 is the Marketplace readiness entry');
-  assert.ok(v011.body.length >= 20, '0.1.1 needs a short summary of the initial release');
+  const headings = entries.map((entry) => entry.heading);
+  const wanted = ['## 0.2.0 - 2026-11-23', '## 0.1.2 - 2026-11-23', '## 0.1.1 - 2026-11-23'];
+  for (const heading of wanted) assert.ok(headings.includes(heading), `missing "${heading}"`);
+  const positions = wanted.map((heading) => headings.indexOf(heading));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b), 'entries 0.2.0, 0.1.2 and 0.1.1 must appear in that order');
+
+  const body = (heading: string) => entries.find((entry) => entry.heading === heading)?.body ?? '';
+  assert.match(body(wanted[0]), /marketplace/i, '0.2.0 is the first release on the VS Code Marketplace');
+  assert.match(body(wanted[1]), /maintenance|no change|unchanged|not change/i, '0.1.2 is a maintenance release with no change to the extension');
+  assert.ok(body(wanted[2]).length >= 20, '0.1.1 needs a short summary of the initial release');
+
   const versions = entries.map((entry) => entry.version);
-  const newestFirst = [...versions].sort((a, b) => compareSemver(b, a));
-  assert.deepEqual(versions, newestFirst, 'entries must be ordered newest first');
+  assert.deepEqual(versions, [...versions].sort((a, b) => compareSemver(b, a)), 'entries must be ordered newest first');
 });
 
 test('AC-8: the first CHANGELOG entry is the version in package.json', () => {
