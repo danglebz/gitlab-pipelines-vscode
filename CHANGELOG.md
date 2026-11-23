@@ -23,7 +23,7 @@ Maintenance release with no changes to the extension.
 
 ## 0.1.1 - 2026-11-23
 
-Initial release.
+Initial release, before the Marketplace listing.
 
 ### Added
 

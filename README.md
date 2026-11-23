@@ -35,7 +35,7 @@ Use this if you built the extension yourself.
 
 ```bash
 pnpm install
-pnpm package                                   # produces gitlab-pipelines-multi-<version>.vsix
+pnpm package   # writes gitlab-pipelines-multi-<version>.vsix
 code --install-extension gitlab-pipelines-multi-*.vsix
 ```
 
@@ -106,30 +106,32 @@ Code layout:
 
 ### Publishing
 
-One-time setup:
+Before the first release:
 
 1. Create the publisher `dabz` on the [Visual Studio Marketplace publisher management page](https://marketplace.visualstudio.com/manage).
 2. Create an Azure DevOps Personal Access Token (organization: all accessible organizations) at [dev.azure.com](https://dev.azure.com): User settings › Personal access tokens › New Token › Show all scopes › Marketplace › Manage. When you create it, choose the shortest expiry. Skip this step if you publish with Microsoft Entra ID (see below).
 
 For each release:
 
+If you revoked your PAT, create a new one as in step 2 above.
+
 1. Bump `version` in `package.json` and add a matching entry at the top of `CHANGELOG.md`.
-2. Run the publish script. Paste the token when the shell waits for input (nothing is shown as you type), then press Enter:
+2. Run the publish script. Paste the token when the shell waits for input (nothing is shown as you type), then press Enter. If you use `vsce login`, skip the `read` command and run `pnpm run marketplace:publish` on its own, because the command below waits for input.
 
    ```bash
-   read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT
+   (read -rs VSCE_PAT && [ -n "$VSCE_PAT" ] && export VSCE_PAT && pnpm run marketplace:publish)
    ```
 
-   `read -rs` reads the token without echoing it, and keeps it out of your shell history. Never put `VSCE_PAT` in a shell startup file. Revoke the PAT after publishing.
+   `read -rs` reads the token without echoing it, so it stays out of your shell history. The parentheses run the command in a subshell, so the token is gone when it ends, even after Ctrl-C. An empty input stops it before vsce can ask for a token and store it. Never put `VSCE_PAT` in a shell startup file. Revoke the PAT after publishing.
 
 The script first runs `pnpm run package`, which makes a production build and writes `gitlab-pipelines-multi-<version>.vsix`. It then publishes exactly that file, so a leftover `.vsix` from an older version is never uploaded. It takes the token from `VSCE_PAT` (or from the store that `vsce login` manages). Never write the token into a file, and never pass it with `--pat`.
 
 If the PAT route has stopped working:
 
-Note, checked on 2026-11-23: publishing with a PAT needs a *global* Azure DevOps PAT. That is the "All accessible organizations" setting in step 2 of the one-time setup. Azure DevOps is retiring global PATs. The [VS Code publishing docs](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) give December 1, 2026. The Azure DevOps blog says the retirement was postponed to January 27, 2027.
-
-Sign in first with `az login`, as the account that owns the publisher. Also unset any `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` or `AZURE_CLIENT_SECRET` variables first, so vsce uses that sign-in. Then publish with Microsoft Entra ID instead of a PAT:
+Sign in with `az login` as the account that owns the publisher, and make sure `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_CLIENT_SECRET` are not set, so vsce uses that sign-in. Then publish with Microsoft Entra ID instead of a PAT:
 
 ```bash
 pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"
 ```
+
+Note, checked on 2026-11-23: publishing with a PAT needs a *global* Azure DevOps PAT. That is the "All accessible organizations" setting in step 2 of "Before the first release". Azure DevOps is retiring global PATs. The [VS Code publishing docs](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) give December 1, 2026. The Azure DevOps blog says the retirement was postponed to January 27, 2027.
