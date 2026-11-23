@@ -2,6 +2,10 @@
 
 All notable changes to this extension are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.1 - 2026-11-23
+
+Maintenance release with no changes to the extension. CI now builds the `.vsix` and keeps it as a pipeline artifact.
+
 ## 0.2.0 - 2026-11-23
 
 ### Added

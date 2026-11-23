@@ -93,4 +93,8 @@ Code layout:
 ### Releasing a new version
 
 1. Bump `version` in `package.json` and add a matching entry at the top of `CHANGELOG.md`.
-2. Run `pnpm package` and share the resulting `gitlab-pipelines-multi-<version>.vsix`. The extension is distributed only as a `.vsix` file.
+2. Run `pnpm package` and share the resulting `gitlab-pipelines-multi-<version>.vsix`, or download it from the `package` job of the pipeline. The extension is distributed only as a `.vsix` file.
+
+### CI
+
+`.gitlab-ci.yml` runs `typecheck`, `test`, SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days.

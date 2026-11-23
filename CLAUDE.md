@@ -7,8 +7,9 @@
   - backend: `src/gitlab.ts`, `src/dashboard.ts`, `src/accounts.ts`, `src/config.ts`, `src/leader.ts`, `src/logFormat.ts`, `src/util.ts`
   - `test/*.test.ts`: owned by whoever owns the module under test (today all backend: logFormat, util, gitlab)
   - qa: `test/*.acceptance.test.ts`, `scripts/smoke.ts` and future e2e tests (acceptance and e2e tests; unit tests belong to the owner of the code next to them)
-  - sre: `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, manifest metadata)
+  - sre: `.gitlab-ci.yml`, `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, manifest metadata)
   - tech-writer: `README.md`, `CHANGELOG.md`, `docs/adr/**`
+- CI: `.gitlab-ci.yml` (no Auto DevOps): `typecheck`, `test`, `semgrep-sast` and `secret_detection` in stage `test`, then `package`, which keeps the `.vsix` as an artifact for 30 days. Jobs run on `node:22-bookworm` with pnpm via corepack; the instance sets `CODE_QUALITY_DISABLED=true`
 - Environments: local Extension Development Host (F5) · staging — · prod a private `.vsix` from `pnpm package`, installed with `code --install-extension` (not published to the VS Code Marketplace; prod changes need human approval)
 - Docs live in: `README.md` (features, settings table, development, releasing, code layout) · `CHANGELOG.md` · specs in `docs/specs/`
 - Glossary: `GLOSSARY.md (created by /team-feature on the first settled term)` (domain terms; the lead updates it in /team-feature) · ADRs: `docs/adr/` (tech-writer)
