@@ -21,12 +21,14 @@ Make the GitLab Pipelines (Multi-Instance) extension ready to publish to the VS 
 - **AC-6 No internal names.** No packaged file contains `example-corp` (any case). The `gitlabPipelines.excludeProjects` description reads `` e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard). ``. The `isExcluded` test data in `test/logFormat.test.ts` uses `acme/...`.
 - **AC-7 README.**
   - The affiliation notice from `DESIGN.md` appears before the first `## ` heading.
-  - The Install section first gives the Marketplace install (`code --install-extension dabz.gitlab-pipelines-multi`), then keeps the `.vsix` route.
-  - The Development section gains a "Publishing" subsection:
-    - one-time: create publisher `dabz`, and an Azure DevOps PAT with the Marketplace › Manage scope
-    - each release: version bump, CHANGELOG entry, then `VSCE_PAT=… pnpm run marketplace:publish`
+  - The Install section first gives the Marketplace install under `### From the Marketplace` (`code --install-extension dabz.gitlab-pipelines-multi`), then the `.vsix` route under `### From a local build (.vsix)`.
+  - The maintainer section is headed `## Development (maintainers)` and has a `### Publishing` subsection:
+    - one-time: create publisher `dabz`, and an Azure DevOps PAT with the Marketplace › Manage scope and the shortest expiry
+    - each release: version bump, CHANGELOG entry, then `read -rs VSCE_PAT && export VSCE_PAT && pnpm run marketplace:publish; unset VSCE_PAT`, so the token never lands in shell history; revoke the PAT after publishing
+    - under "If the PAT route has stopped working:" a dated note on the global-PAT retirement, plus the Entra ID command `pnpm run package && env -u VSCE_PAT pnpm exec vsce publish --azure-credential --packagePath "gitlab-pipelines-multi-$(node -p 'require("./package.json").version').vsix"` and a reminder to unset `AZURE_*` variables
+  - A line near the top: "Questions and feedback: use the Q & A tab on this Marketplace page."
   - The README has no relative markdown links or images. `vsce package` rejects them when there is no `repository` field.
-- **AC-8 Changelog.** `CHANGELOG.md` starts with `# Changelog`. It has the entries `## 0.2.0 - 2026-11-23` (Marketplace readiness) and `## 0.1.1 - 2026-11-23` (initial release: a short summary of the README features). The first `## ` entry's version equals `package.json` `version`.
+- **AC-8 Changelog.** `CHANGELOG.md` starts with `# Changelog`. It has the entries `## 0.2.0 - 2026-11-23` (first release on the VS Code Marketplace), `## 0.1.2 - 2026-11-23` (maintenance, no change to the extension) and `## 0.1.1 - 2026-11-23` (initial release: a short summary of the README features). The first `## ` entry's version equals `package.json` `version`.
 - **AC-9 Packaging path.** `pnpm package` exits 0 with no warnings and no prompts, and writes `gitlab-pipelines-multi-0.2.0.vsix`. Its `dist/extension.js` is the minified production build, with no `sourceMappingURL`. qa checks this by hand; it is not part of `pnpm test`.
 
 ## Out of scope
@@ -43,14 +45,15 @@ Make the GitLab Pipelines (Multi-Instance) extension ready to publish to the VS 
 - Icon and banner as `DESIGN.md` says. No GitLab orange and no tanuki.
 - Affiliation notice in README; the extension name stays.
 - Publishing is a manual package.json script. No CI job.
-- One version per feature branch. The branch's first commit bumps it, every commit on the branch carries it, and subjects read `vX.Y.Z: <type>(<scope>): <summary>`. This branch is `0.2.0`.
+- One version per feature branch. The branch's first commit bumps it, every commit on the branch carries it, and subjects read `vX.Y.Z: <type>[(<scope>)]: <summary>` (scope optional, as in Conventional Commits). The version and its CHANGELOG entry must agree by the end of the branch. This branch is `0.2.0`.
+- Extras that ship with this branch but not in the package: ADRs in `docs/adr/`, the icon source `media/icon.svg`, and `.team/` in `.gitignore`.
 - Every version bump adds a CHANGELOG entry.
 - `"preview": true` while the version is 0.x.
 
 ## Global constraints
 
 - No role runs `pnpm run marketplace:publish`, `vsce publish` or `vsce login`. Publishing is a human action.
-- No token, PAT or credential in any file. Examples use the placeholder `VSCE_PAT=…`.
+- No token, PAT or credential in any file. Docs never put a token on a command line: the README reads it with `read -rs VSCE_PAT`.
 - No `repository`, `bugs` or `homepage` field in `package.json`.
 - No string `example-corp` (any case) in any packaged file.
 - The version is `0.2.0`.
