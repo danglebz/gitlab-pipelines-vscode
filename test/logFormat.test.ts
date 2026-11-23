@@ -13,7 +13,7 @@ test('timestamped runner (19.x): joins "+" continuations, strips ANSI + section 
     `2026-11-23T06:25:33.441945Z 00O+${E}[0K${E}[36;1mPreparing the "kubernetes" executor${E}[0;m${E}[0;m`,
     `2026-11-23T06:25:33.442038Z 00O ${E}[0KUsing Kubernetes namespace: gitlab-runner${E}[0;m`,
     `2026-11-23T06:25:36.465331Z 00O section_end:1795415136:prepare_executor\r${E}[0K`,
-    `2026-11-23T06:25:36.5Z 01E error: เกิดข้อผิดพลาด`,
+    `2026-11-23T06:25:36.5Z 01E error: build failed`,
     '',
   ].join('\n');
 
@@ -22,7 +22,7 @@ test('timestamped runner (19.x): joins "+" continuations, strips ANSI + section 
     'Running with gitlab-runner 19.3.1 (a16f5092)',
     '▶ Preparing the "kubernetes" executor',
     'Using Kubernetes namespace: gitlab-runner',
-    'error: เกิดข้อผิดพลาด',
+    'error: build failed',
   ]);
   assert.deepEqual(sections, [
     { name: 'prepare_executor', title: 'Preparing the "kubernetes" executor', startLine: 1, endLine: 2, durationSec: 3, collapsed: false, depth: 0 },
