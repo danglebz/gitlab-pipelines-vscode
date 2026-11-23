@@ -2,10 +2,16 @@
   "name": "gitlab-pipelines-multi",
   "displayName": "GitLab Pipelines (Multi-Instance)",
   "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, and failure notifications",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "publisher": "dabz",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "preview": true,
+  "galleryBanner": {
+    "color": "#24292f",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.90.0",
     "node": ">=22"
@@ -418,7 +424,7 @@
             "type": "string"
           },
           "default": [],
-          "markdownDescription": "Project or namespace paths to hide, e.g. `example-corp/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard)."
+          "markdownDescription": "Project or namespace paths to hide, e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard)."
         },
         "gitlabPipelines.notifications": {
           "type": "string",
@@ -465,7 +471,8 @@
     "typecheck": "tsc -p .",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
     "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.ts",
-    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository",
+    "marketplace:publish": "pnpm run package && vsce publish --no-dependencies --packagePath gitlab-pipelines-multi-$npm_package_version.vsix"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
