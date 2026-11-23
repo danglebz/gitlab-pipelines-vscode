@@ -84,7 +84,7 @@ Jobs are only fetched for pipelines you have expanded. Unfocused VS Code windows
 pnpm install
 pnpm watch        # then press F5 in VS Code to start an Extension Development Host
 pnpm typecheck
-pnpm test         # unit tests for the log formatter and helpers
+pnpm test         # unit tests, plus Marketplace acceptance tests (package contents, manifest, docs)
 GITLAB_URL=https://gitlab.example.com GITLAB_TOKEN=glpat-… pnpm smoke   # client check against a real instance (GET only)
 ```
 
@@ -104,6 +104,12 @@ One-time setup:
 
 1. Create the publisher `dabz` on the [Visual Studio Marketplace publisher management page](https://marketplace.visualstudio.com/manage).
 2. Create an Azure DevOps Personal Access Token (organization: all accessible organizations) with the **Marketplace › Manage** scope.
+
+Note, checked on 2026-11-23: publishing with a PAT needs a *global* Azure DevOps PAT, which is the "All accessible organizations" setting above. Azure DevOps is retiring global PATs. The [VS Code publishing docs](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) give December 1, 2026, while the Azure DevOps blog says the retirement was postponed to January 27, 2027. When the PAT route stops working, sign in with the Azure CLI (`az login`) as the account that owns the publisher, then publish with Microsoft Entra ID instead of a PAT:
+
+```bash
+pnpm run package && pnpm exec vsce publish --azure-credential --packagePath gitlab-pipelines-multi-<version>.vsix
+```
 
 For each release:
 
