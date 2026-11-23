@@ -5,7 +5,7 @@ VSIX = gitlab-pipelines-multi-$(VERSION).vsix
 NODE_TS = node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
 
 .DEFAULT_GOAL := help
-.PHONY: help install update bump-patch bump-minor bump-major deps dev build typecheck test check package clean
+.PHONY: help install update bump-patch bump-minor bump-major deps dev build typecheck lint test check package clean
 
 help: ## List the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  make %-11s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -46,10 +46,14 @@ build: ## Development build into dist/
 typecheck: ## Type-check
 	pnpm typecheck
 
+lint: ## Lint with Oxlint, including type-aware rules
+	pnpm lint
+
 test: ## Unit and acceptance tests
 	pnpm test
 
-check: typecheck test ## Type-check, then test
+check: ## Type-check, lint, then test
+	pnpm check
 
 package: ## Build gitlab-pipelines-multi-<version>.vsix (older .vsix files are removed first)
 	rm -f gitlab-pipelines-multi-*.vsix

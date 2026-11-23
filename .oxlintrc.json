@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Setting "plugins" replaces the default set, so the defaults are listed again with "import" added.
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    // Type-aware rules run on oxlint-tsgolint, which is built on TypeScript 7 like `pnpm typecheck`.
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "rules": {
+    // A forgotten await in a command handler loses its error silently. node:test tracks the
+    // promises that test() and friends return, so those calls are safe.
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite", "before", "after", "beforeEach", "afterEach"] }
+        ]
+      }
+    ],
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    // The one `any` (the command registry in commands.ts) carries a disable comment; keep it that way.
+    "typescript/no-explicit-any": "error",
+    // Relative imports keep the .ts extension: pnpm test and pnpm smoke load the files with plain Node.
+    "import/extensions": ["error", "always", { "ignorePackages": true }],
+    // The job log code matches ANSI escapes and other control characters on purpose.
+    "eslint/no-control-regex": "off",
+    // `new Array<R>(n)` is typed, so a length can't be mistaken for an element.
+    "unicorn/no-new-array": "off",
+    // `for (const k of [...map.keys()]) map.delete(k)` copies the keys before mutating, on purpose.
+    "unicorn/no-useless-spread": "off"
+  },
+  "overrides": [
+    {
+      // These modules run in plain Node (pnpm test, pnpm smoke), so they must not reach vscode,
+      // directly or through another src module.
+      "files": ["src/gitlab.ts", "src/logFormat.ts", "src/util.ts", "src/leader.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [{ "name": "vscode", "message": "This module runs in plain Node (pnpm test, pnpm smoke). Keep vscode out of it." }],
+            "patterns": [
+              {
+                "group": ["./*", "../*", "!./gitlab.ts", "!./logFormat.ts", "!./util.ts", "!./leader.ts"],
+                "message": "This module runs in plain Node. Import only gitlab.ts, logFormat.ts, util.ts or leader.ts from src."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

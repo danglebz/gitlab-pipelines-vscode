@@ -2,7 +2,7 @@
   "name": "gitlab-pipelines-multi",
   "displayName": "GitLab Pipelines (Multi-Instance)",
   "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, and failure notifications",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "dabz",
   "private": true,
   "license": "UNLICENSED",
@@ -464,7 +464,9 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p .",
+    "lint": "oxlint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
     "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.ts",
     "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
   },
@@ -478,6 +480,8 @@
     "@types/vscode": "1.90.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
+    "oxlint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2008",
     "typescript": "^7.0.2"
   }
 }

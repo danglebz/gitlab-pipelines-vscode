@@ -2,6 +2,10 @@
 
 All notable changes to this extension are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.3 - 2026-11-24
+
+- Add Oxlint: pnpm lint (and make lint) runs type-aware rules such as no-floating-promises, and enforces the .ts import extension and the no-vscode rule for the plain-Node modules. CI gets a lint job, and pnpm check runs typecheck, lint and test. No changes to the extension's behaviour.
+
 ## 0.2.2 - 2026-11-24
 
 - Add a Makefile: make install builds and installs the .vsix, make update pulls and reinstalls, make bump-patch|minor|major bumps the version and adds a changelog entry. No changes to the extension.
