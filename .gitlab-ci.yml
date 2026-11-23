@@ -1,0 +1,7 @@
+include:
+  - template: Auto-DevOps.gitlab-ci.yml
+
+variables:
+  # The CodeClimate engine images (codeclimate/*) are gone from Docker Hub,
+  # so the Auto DevOps code_quality job can never pass.
+  CODE_QUALITY_DISABLED: "true"
