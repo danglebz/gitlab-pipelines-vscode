@@ -1,7 +1,49 @@
-include:
-  - template: Auto-DevOps.gitlab-ci.yml
+# CI for the GitLab Pipelines VS Code extension.
+# Replaces Auto DevOps, which built and scanned a container image this project doesn't have.
 
-variables:
-  # The CodeClimate engine images (codeclimate/*) are gone from Docker Hub,
-  # so the Auto DevOps code_quality job can never pass.
-  CODE_QUALITY_DISABLED: "true"
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
+stages:
+  - test # typecheck, test, and the SAST and Secret Detection template jobs run in parallel
+  - package
+
+default:
+  image: node:22-bookworm
+  interruptible: true
+
+.pnpm:
+  before_script:
+    - corepack enable
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+  cache:
+    key:
+      files:
+        - pnpm-lock.yaml
+    paths:
+      - .pnpm-store
+
+typecheck:
+  extends: .pnpm
+  stage: test
+  script:
+    - pnpm typecheck
+
+test:
+  extends: .pnpm
+  stage: test
+  script:
+    - pnpm test
+
+package:
+  extends: .pnpm
+  stage: package
+  script:
+    - pnpm package < /dev/null
+  artifacts:
+    name: "gitlab-pipelines-multi-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - gitlab-pipelines-multi-*.vsix
+    expire_in: 30 days
