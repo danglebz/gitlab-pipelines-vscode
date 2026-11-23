@@ -8,7 +8,7 @@
 //
 // Every expected value below comes from the spec (or from the standard MIT text / PNG format),
 // never from the code under test. Nothing is mocked: the real vsce and the real files are used.
-// All I/O is lazy, so skipped tests touch nothing.
+// All I/O happens inside the test bodies; the S2 package list is computed once and shared.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -252,7 +252,7 @@ function decodePng(file: Buffer): { width: number; height: number; rgba: Uint8Ar
 // Acceptance criteria
 // ---------------------------------------------------------------------------------------------
 
-test('AC-1: the package contains exactly the seven runtime files, no more and no fewer', { skip: true }, () => {
+test('AC-1: the package contains exactly the seven runtime files, no more and no fewer', () => {
   const listed = packagedFiles();
   const missing = PACKAGED_FILES.filter((file) => !listed.includes(file));
   const unexpected = listed.filter((file) => !PACKAGED_FILES.includes(file));
@@ -260,7 +260,7 @@ test('AC-1: the package contains exactly the seven runtime files, no more and no
   assert.equal(listed.length, PACKAGED_FILES.length, `a file is listed twice: ${listed.join(', ')}`);
 });
 
-test('AC-2: the manifest has the Marketplace metadata and no repository, bugs or homepage', { skip: true }, () => {
+test('AC-2: the manifest has the Marketplace metadata and no repository, bugs or homepage', () => {
   const manifest = readManifest();
   assert.equal(manifest.version, '0.2.0');
   assert.equal(manifest.license, 'MIT');
@@ -274,7 +274,7 @@ test('AC-2: the manifest has the Marketplace metadata and no repository, bugs or
   }
 });
 
-test('AC-3: LICENSE is the standard MIT text with the copyright line for DABz', { skip: true }, () => {
+test('AC-3: LICENSE is the standard MIT text with the copyright line for DABz', () => {
   const license = readShipped('LICENSE');
   assert.equal(license.split(/\r?\n/)[0], 'MIT License');
   assert.ok(license.includes('Copyright (c) 2026 DABz'), 'missing "Copyright (c) 2026 DABz"');
@@ -283,7 +283,7 @@ test('AC-3: LICENSE is the standard MIT text with the copyright line for DABz', 
   assert.ok(license.includes('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND'));
 });
 
-test('AC-4: media/icon.png is a 256x256 PNG', { skip: true }, () => {
+test('AC-4: media/icon.png is a 256x256 PNG', () => {
   const png = readFileSync(join(ROOT, 'media/icon.png'));
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'not a PNG (bad signature)');
   assert.equal(png.toString('ascii', 12, 16), 'IHDR', 'first PNG chunk is not IHDR');
@@ -291,7 +291,7 @@ test('AC-4: media/icon.png is a 256x256 PNG', { skip: true }, () => {
   assert.equal(png.readUInt32BE(20), 256, 'icon height');
 });
 
-test('AC-4: the icon is white strokes on a #24292f rounded square, with no other hue', { skip: true }, () => {
+test('AC-4: the icon is white strokes on a #24292f rounded square, with no other hue', () => {
   const { width, height, rgba } = decodePng(readFileSync(join(ROOT, 'media/icon.png')));
   const at = (x: number, y: number) => rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4);
 
@@ -318,14 +318,14 @@ test('AC-4: the icon is white strokes on a #24292f rounded square, with no other
   }
 });
 
-test('AC-5: marketplace:publish runs pnpm run package, then vsce publish on the current version\'s .vsix', { skip: true }, () => {
+test('AC-5: marketplace:publish runs pnpm run package, then vsce publish on the current version\'s .vsix', () => {
   const publish = script(PUBLISH_SCRIPT);
   assert.match(publish, /pnpm run package\s*&&\s*vsce publish\b/, 'the build must run first, and a failed build must stop the publish');
   const { version } = readManifest();
   assert.equal(publishPackagePath(), `gitlab-pipelines-multi-${version}.vsix`);
 });
 
-test('AC-5: the publish script carries no token and no --pat or -p flag', { skip: true }, () => {
+test('AC-5: the publish script carries no token and no --pat or -p flag', () => {
   const publish = script(PUBLISH_SCRIPT);
   assert.doesNotMatch(publish, /--pat\b/, 'a token must come from VSCE_PAT, never from --pat');
   assert.doesNotMatch(publish, /(^|\s)-p(\s|=|$)/, 'a token must come from VSCE_PAT, never from -p');
@@ -333,7 +333,7 @@ test('AC-5: the publish script carries no token and no --pat or -p flag', { skip
   assert.doesNotMatch(publish, /glpat-|\b[a-z2-7]{52}\b/i, 'the script text looks like it holds a token');
 });
 
-test('AC-5: the package script builds for production and no longer skips the license check', { skip: true }, () => {
+test('AC-5: the package script builds for production and no longer skips the license check', () => {
   const pack = script('package');
   assert.doesNotMatch(pack, /--skip-license/);
   assert.match(pack, /vsce package\b/);
@@ -342,30 +342,30 @@ test('AC-5: the package script builds for production and no longer skips the lic
   assert.doesNotMatch(script(PUBLISH_SCRIPT), /--skip-license/);
 });
 
-test('AC-6: no packaged file contains "example-corp" in any case', { skip: true }, () => {
+test('AC-6: no packaged file contains "example-corp" in any case', () => {
   const offenders = packagedFiles().filter((file) => /example-corp/i.test(readFileSync(join(ROOT, file)).toString('latin1')));
   assert.deepEqual(offenders, []);
 });
 
-test('AC-6: the excludeProjects setting description uses the acme example', { skip: true }, () => {
+test('AC-6: the excludeProjects setting description uses the acme example', () => {
   const description = readManifest().contributes?.configuration?.properties?.['gitlabPipelines.excludeProjects']?.markdownDescription;
   assert.equal(description, EXCLUDE_PROJECTS_DESCRIPTION);
 });
 
-test('AC-6: the isExcluded test data in test/logFormat.test.ts uses acme and not example-corp', { skip: true }, () => {
+test('AC-6: the isExcluded test data in test/logFormat.test.ts uses acme and not example-corp', () => {
   const source = readShipped('test/logFormat.test.ts');
   assert.doesNotMatch(source, /example-corp/i);
   assert.ok(source.includes("isExcluded('acme/billing', ['acme/billing'])"), 'isExcluded test data should use acme/...');
 });
 
-test('AC-7: the README shows the affiliation notice before its first ## heading', { skip: true }, () => {
+test('AC-7: the README shows the affiliation notice before its first ## heading', () => {
   const readme = `\n${readShipped('README.md')}`;
   const firstSection = readme.indexOf('\n## ');
   assert.notEqual(firstSection, -1, 'README has no ## heading');
   assert.ok(readme.slice(0, firstSection).includes(AFFILIATION_NOTICE), `the notice "${AFFILIATION_NOTICE}" must appear above the first ## heading`);
 });
 
-test('AC-7: the Install section gives the Marketplace install first, then keeps the .vsix route', { skip: true }, () => {
+test('AC-7: the Install section gives the Marketplace install first, then keeps the .vsix route', () => {
   const install = markdownSection(readShipped('README.md'), /^##\s+Install\b/, 2);
   const marketplace = install.indexOf('code --install-extension dabz.gitlab-pipelines-multi');
   const vsix = install.indexOf('.vsix');
@@ -374,7 +374,7 @@ test('AC-7: the Install section gives the Marketplace install first, then keeps 
   assert.ok(marketplace < vsix, 'the Marketplace install must come before the .vsix route');
 });
 
-test('AC-7: the Development section has a Publishing subsection with the one-time setup and the release steps', { skip: true }, () => {
+test('AC-7: the Development section has a Publishing subsection with the one-time setup and the release steps', () => {
   const development = markdownSection(readShipped('README.md'), /^##\s+Development\b/, 2);
   const publishing = markdownSection(development, /^###\s+Publishing\b/, 3);
   assert.ok(publishing.includes('dabz'), 'one-time setup: create publisher dabz');
@@ -385,18 +385,18 @@ test('AC-7: the Development section has a Publishing subsection with the one-tim
   assert.ok(publishing.includes('VSCE_PAT=… pnpm run marketplace:publish'), 'each release: `VSCE_PAT=… pnpm run marketplace:publish`');
 });
 
-test('AC-7: the README shows the token only as the VSCE_PAT=… placeholder', { skip: true }, () => {
+test('AC-7: the README shows the token only as the VSCE_PAT=… placeholder', () => {
   const readme = readShipped('README.md');
   const assignments = [...readme.matchAll(/VSCE_PAT=(.?)/g)].map((m) => m[1]);
   assert.ok(assignments.length > 0, 'README should show `VSCE_PAT=…` in the release steps');
   assert.deepEqual(assignments.filter((next) => next !== '…'), [], 'VSCE_PAT= must be followed by the placeholder …, never a value');
 });
 
-test('AC-7: the README has no relative markdown links or images', { skip: true }, () => {
+test('AC-7: the README has no relative markdown links or images', () => {
   assert.deepEqual(relativeTargets(readShipped('README.md')), []);
 });
 
-test('AC-8: the CHANGELOG starts with "# Changelog" and every release heading reads "## <semver> - <YYYY-MM-DD>"', { skip: true }, () => {
+test('AC-8: the CHANGELOG starts with "# Changelog" and every release heading reads "## <semver> - <YYYY-MM-DD>"', () => {
   const changelog = readShipped('CHANGELOG.md');
   assert.equal(changelog.split(/\r?\n/)[0], '# Changelog');
   const headings = changelogHeadings(changelog);
@@ -407,7 +407,7 @@ test('AC-8: the CHANGELOG starts with "# Changelog" and every release heading re
   }
 });
 
-test('AC-8: the CHANGELOG has the 0.2.0 and 0.1.1 entries, newest first', { skip: true }, () => {
+test('AC-8: the CHANGELOG has the 0.2.0 and 0.1.1 entries, newest first', () => {
   const entries = changelogEntries(readShipped('CHANGELOG.md'));
   const v020 = entries.find((entry) => entry.heading === '## 0.2.0 - 2026-11-23');
   const v011 = entries.find((entry) => entry.heading === '## 0.1.1 - 2026-11-23');
@@ -420,7 +420,7 @@ test('AC-8: the CHANGELOG has the 0.2.0 and 0.1.1 entries, newest first', { skip
   assert.deepEqual(versions, newestFirst, 'entries must be ordered newest first');
 });
 
-test('AC-8: the first CHANGELOG entry is the version in package.json', { skip: true }, () => {
+test('AC-8: the first CHANGELOG entry is the version in package.json', () => {
   const [first] = changelogEntries(readShipped('CHANGELOG.md'));
   assert.ok(first, 'CHANGELOG has no release entries');
   assert.equal(first.version, readManifest().version);
@@ -430,7 +430,7 @@ test('AC-8: the first CHANGELOG entry is the version in package.json', { skip: t
 // Review focus (spec "Review focus" 1-5)
 // ---------------------------------------------------------------------------------------------
 
-test('RF-1: nothing private ships: no src, tests, docs, .team, CLAUDE.md, DESIGN.md, source map, .env or .vsix', { skip: true }, () => {
+test('RF-1: nothing private ships: no src, tests, docs, .team, CLAUDE.md, DESIGN.md, source map, .env or .vsix', () => {
   const offenders = packagedFiles().filter((file) => {
     const name = basename(file);
     return (
@@ -444,7 +444,7 @@ test('RF-1: nothing private ships: no src, tests, docs, .team, CLAUDE.md, DESIGN
   assert.deepEqual(offenders, []);
 });
 
-test('RF-2: publishing always rebuilds for production first', { skip: true }, () => {
+test('RF-2: publishing always rebuilds for production first', () => {
   const publish = script(PUBLISH_SCRIPT);
   const pack = script('package');
   assert.ok(publish.includes('pnpm run package'), 'the publish script must run `pnpm run package`');
@@ -454,20 +454,20 @@ test('RF-2: publishing always rebuilds for production first', { skip: true }, ()
   assert.doesNotMatch(pack, /--watch/);
 });
 
-test('RF-3: the publish script names the .vsix of the current version, not a glob', { skip: true }, () => {
+test('RF-3: the publish script names the .vsix of the current version, not a glob', () => {
   const packagePath = publishPackagePath();
   assert.doesNotMatch(packagePath, /[*?[\]{}]/, `--packagePath must not be a glob: ${packagePath}`);
   assert.match(packagePath, /^gitlab-pipelines-multi-\d+\.\d+\.\d+\.vsix$/);
   assert.equal(packagePath, `gitlab-pipelines-multi-${readManifest().version}.vsix`);
 });
 
-test('RF-4: a version bump comes with a CHANGELOG entry for that version', { skip: true }, () => {
+test('RF-4: a version bump comes with a CHANGELOG entry for that version', () => {
   const [first] = changelogEntries(readShipped('CHANGELOG.md'));
   assert.ok(first, 'CHANGELOG has no release entries');
   assert.equal(first.version, readManifest().version, 'package.json version has no matching first CHANGELOG entry');
 });
 
-test('RF-5: no relative README link or image that would make vsce package fail', { skip: true }, () => {
+test('RF-5: no relative README link or image that would make vsce package fail', () => {
   assert.deepEqual(relativeTargets(readShipped('README.md')), []);
 });
 
@@ -475,7 +475,7 @@ test('RF-5: no relative README link or image that would make vsce package fail',
 // Global constraint: "Shipped text is in English"
 // ---------------------------------------------------------------------------------------------
 
-test('GC-English: shipped text files contain no Thai script', { skip: true }, () => {
+test('GC-English: shipped text files contain no Thai script', () => {
   const textFiles = packagedFiles().filter((file) => !file.endsWith('.png'));
   const offenders = textFiles.filter((file) => /[฀-๿]/.test(readFileSync(join(ROOT, file), 'utf8')));
   assert.deepEqual(offenders, []);
