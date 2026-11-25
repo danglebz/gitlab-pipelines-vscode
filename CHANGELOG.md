@@ -2,6 +2,10 @@
 
 All notable changes to this extension are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.4 - 2026-11-25
+
+- Make Node 24 the primary version: .nvmrc and the CI image move from 22 to 24, and package.json still accepts Node 22 or newer. make install, package, build, test and the other targets now run pnpm install first when node_modules is missing. .pnpm-store is git-ignored. No changes to the extension.
+
 ## 0.2.3 - 2026-11-24
 
 - Add Oxlint: pnpm lint (and make lint) runs type-aware rules such as no-floating-promises, and enforces the .ts import extension and the no-vscode rule for the plain-Node modules. CI gets a lint job, and pnpm check runs typecheck, lint and test. No changes to the extension's behaviour.

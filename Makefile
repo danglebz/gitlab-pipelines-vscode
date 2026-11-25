@@ -37,25 +37,31 @@ bump-major: ## Bump the major version and add a CHANGELOG entry: make bump-major
 deps: ## Install dependencies
 	pnpm install
 
-dev: ## Rebuild on every change (then press F5 in VS Code)
+# First-use install: targets that need dependencies list this after `|`, so a missing
+# node_modules is installed once and an existing one is never re-checked. After changing
+# package.json or pnpm-lock.yaml, run `make deps`.
+node_modules:
+	pnpm install
+
+dev: | node_modules ## Rebuild on every change (then press F5 in VS Code)
 	pnpm watch
 
-build: ## Development build into dist/
+build: | node_modules ## Development build into dist/
 	pnpm build
 
-typecheck: ## Type-check
+typecheck: | node_modules ## Type-check
 	pnpm typecheck
 
-lint: ## Lint with Oxlint, including type-aware rules
+lint: | node_modules ## Lint with Oxlint, including type-aware rules
 	pnpm lint
 
-test: ## Unit and acceptance tests
+test: | node_modules ## Unit and acceptance tests
 	pnpm test
 
-check: ## Type-check, lint, then test
+check: | node_modules ## Type-check, lint, then test
 	pnpm check
 
-package: ## Build gitlab-pipelines-multi-<version>.vsix (older .vsix files are removed first)
+package: | node_modules ## Build gitlab-pipelines-multi-<version>.vsix (older .vsix files are removed first)
 	rm -f gitlab-pipelines-multi-*.vsix
 	pnpm package < /dev/null
 

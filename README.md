@@ -19,6 +19,8 @@ Not affiliated with or endorsed by GitLab Inc.
 
 ## Install
 
+You need Node 24 (`nvm use` reads `.nvmrc`; Node 22 or newer also works) and pnpm 10 (`corepack enable`).
+
 ```bash
 pnpm install
 make install   # builds gitlab-pipelines-multi-<version>.vsix and installs it into VS Code
