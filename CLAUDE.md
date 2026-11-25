@@ -1,5 +1,5 @@
 ## Team
-- Stack: VS Code extension (engine `^1.90.0`) · TypeScript 7 (strict, no emit, `.ts` import specifiers) · esbuild bundle → `dist/extension.js` (CJS, `vscode` external) · Node ≥ 22 (`.nvmrc` 22) · pnpm 10 · tests on `node:test`, which runs `.ts` directly · packaged with `@vscode/vsce`
+- Stack: VS Code extension (engine `^1.90.0`) · TypeScript 7 (strict, no emit, `.ts` import specifiers) · esbuild bundle → `dist/extension.js` (CJS, `vscode` external) · Node 24 primary, ≥ 22 supported (`.nvmrc` 24) · pnpm 10 · tests on `node:test`, which runs `.ts` directly · packaged with `@vscode/vsce`
 - Layout: single app. `src/` extension code (entry `src/extension.ts`) · `test/` unit tests · `scripts/smoke.ts` live-API check · `media/` icons · `package.json` `contributes` declares the views, commands, menus and settings
 - Commands: install `pnpm install` · dev `pnpm watch`, then F5 "Run Extension" · build `pnpm build` · typecheck `pnpm typecheck` · lint `pnpm lint` (Oxlint with type-aware rules via `oxlint-tsgolint`; config `.oxlintrc.json`) · test `pnpm test` · all three `pnpm check` · e2e — (none; `GITLAB_URL=… GITLAB_TOKEN=… pnpm smoke` is a GET-only check against a real instance) · package `pnpm package` · make shortcuts `make` (lists them): `make install` builds and installs the `.vsix` into VS Code, `make update` pulls and reinstalls, `make bump-patch|bump-minor|bump-major m="…"` bumps the version and adds the CHANGELOG entry
 - Ownership:
@@ -9,7 +9,7 @@
   - qa: `test/*.acceptance.test.ts`, `scripts/smoke.ts` and future e2e tests (acceptance and e2e tests; unit tests belong to the owner of the code next to them)
   - sre: `Makefile`, `scripts/bump.ts`, `.gitlab-ci.yml`, `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.oxlintrc.json`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, manifest metadata)
   - tech-writer: `README.md`, `CHANGELOG.md`, `docs/adr/**`
-- CI: `.gitlab-ci.yml` (no Auto DevOps): `typecheck`, `lint`, `test`, `semgrep-sast` and `secret_detection` in stage `test`, then `package`, which keeps the `.vsix` as an artifact for 30 days. Jobs run on `node:22-bookworm` with pnpm via corepack; the instance sets `CODE_QUALITY_DISABLED=true`
+- CI: `.gitlab-ci.yml` (no Auto DevOps): `typecheck`, `lint`, `test`, `semgrep-sast` and `secret_detection` in stage `test`, then `package`, which keeps the `.vsix` as an artifact for 30 days. Jobs run on `node:24-bookworm` with pnpm via corepack; the instance sets `CODE_QUALITY_DISABLED=true`
 - Environments: local Extension Development Host (F5) · staging — · prod a private `.vsix` from `pnpm package`, installed with `code --install-extension` (not published to the VS Code Marketplace; prod changes need human approval)
 - Docs live in: `README.md` (features, settings table, development, releasing, code layout) · `CHANGELOG.md` · specs in `docs/specs/`
 - Glossary: `GLOSSARY.md (created by /team-feature on the first settled term)` (domain terms; the lead updates it in /team-feature) · ADRs: `docs/adr/` (tech-writer)
