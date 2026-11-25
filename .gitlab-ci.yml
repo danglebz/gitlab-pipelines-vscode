@@ -6,8 +6,9 @@ include:
   - template: Jobs/Secret-Detection.gitlab-ci.yml
 
 stages:
-  - test # typecheck, lint, test, and the SAST and Secret Detection template jobs run in parallel
+  - test # typecheck, lint, test, commitlint, and the SAST and Secret Detection template jobs run in parallel
   - package
+  - release # main only: semantic-release picks the version, tags it and creates the GitLab Release
 
 default:
   image: node:24-bookworm
@@ -25,6 +26,17 @@ default:
     paths:
       - .pnpm-store
 
+# vsce lists every file in the project folder except node_modules, and the pnpm store holds thousands,
+# enough to push `vsce ls` past the 60 s limit in test/package.acceptance.test.ts. Jobs that run vsce
+# only read the cache and delete the store once node_modules is installed (its files stay, as hard links).
+.pnpm-vsce:
+  extends: .pnpm
+  cache:
+    policy: pull
+  before_script:
+    - !reference [.pnpm, before_script]
+    - rm -rf .pnpm-store
+
 typecheck:
   extends: .pnpm
   stage: test
@@ -38,13 +50,26 @@ lint:
     - pnpm lint
 
 test:
-  extends: .pnpm
+  extends: .pnpm-vsce
   stage: test
   script:
     - pnpm test
 
-package:
+# Every commit on a branch that isn't on main yet must follow Conventional Commits (commitlint.config.mjs),
+# because the release job reads those messages to pick the next version.
+commitlint:
   extends: .pnpm
+  stage: test
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+  script:
+    - git fetch --no-tags origin "+refs/heads/$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH"
+    - pnpm exec commitlint --from "origin/$CI_DEFAULT_BRANCH" --to "$CI_COMMIT_SHA" --verbose
+
+package:
+  extends: .pnpm-vsce
   stage: package
   script:
     - pnpm package < /dev/null
@@ -53,3 +78,26 @@ package:
     paths:
       - gitlab-pipelines-multi-*.vsix
     expire_in: 30 days
+
+# semantic-release (release.config.mjs) on every push to main, after all tests pass. A fix or feat since
+# the last vX.Y.Z tag makes a release: CHANGELOG entry, version, "chore(release)" commit, tag, GitLab Release
+# with the .vsix. Other commit types end the job with "no relevant changes".
+# GITLAB_TOKEN is a CI/CD variable (masked, protected): a project access token with the Maintainer role
+# and the api and write_repository scopes, so it can push the release commit to the protected main branch.
+release:
+  extends: .pnpm-vsce
+  stage: release
+  resource_group: release
+  interruptible: false
+  variables:
+    GIT_DEPTH: "0"
+    GIT_STRATEGY: clone
+    TZ: Asia/Bangkok
+    GIT_AUTHOR_NAME: DABz
+    GIT_AUTHOR_EMAIL: 3079508+danglebz@users.noreply.github.com
+    GIT_COMMITTER_NAME: DABz
+    GIT_COMMITTER_EMAIL: 3079508+danglebz@users.noreply.github.com
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+  script:
+    - pnpm exec semantic-release

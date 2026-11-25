@@ -2,10 +2,9 @@
 
 VERSION = $(shell node -p "require('./package.json').version")
 VSIX = gitlab-pipelines-multi-$(VERSION).vsix
-NODE_TS = node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
 
 .DEFAULT_GOAL := help
-.PHONY: help install update bump-patch bump-minor bump-major deps dev build typecheck lint test check package clean
+.PHONY: help install update deps dev build typecheck lint test check package clean
 
 help: ## List the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  make %-11s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -21,16 +20,7 @@ update: ## Pull the latest code, then build and install it
 	pnpm install --frozen-lockfile
 	@$(MAKE) --no-print-directory install
 
-# --- Version ---------------------------------------------------------------
-
-bump-patch: ## Bump the patch version and add a CHANGELOG entry: make bump-patch m="what changed"
-	@$(NODE_TS) scripts/bump.ts patch "$(m)"
-
-bump-minor: ## Bump the minor version and add a CHANGELOG entry: make bump-minor m="what changed"
-	@$(NODE_TS) scripts/bump.ts minor "$(m)"
-
-bump-major: ## Bump the major version and add a CHANGELOG entry: make bump-major m="what changed"
-	@$(NODE_TS) scripts/bump.ts major "$(m)"
+# Versions are not set here: the `release` CI job (semantic-release) picks them when commits reach main.
 
 # --- Development -----------------------------------------------------------
 
