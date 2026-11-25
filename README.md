@@ -104,14 +104,33 @@ Code layout:
 - `src/accounts.ts`: account metadata in globalState; tokens in SecretStorage
 - `src/notifier.ts`, `src/leader.ts`: notifications, and picking which window polls
 
-### Releasing a new version
+### Commits and releases
 
-1. Run `make bump-patch m="what changed"` (or `bump-minor` / `bump-major`). It bumps `version` in `package.json` and adds a matching entry at the top of `CHANGELOG.md`.
-2. Run `make package` and share the resulting `gitlab-pipelines-multi-<version>.vsix`, or download it from the `package` job of the pipeline. The extension is distributed only as a `.vsix` file.
+Releases are automatic. Don't edit `version` in `package.json` or add `CHANGELOG.md` entries by hand.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>[(<scope>)][!]: <summary>`, for example `fix(tree): keep the selection after a refresh`. The type decides the next version:
+
+| Commit | Release |
+|---|---|
+| `fix: …` | patch (0.3.0 → 0.3.1) |
+| `feat: …` | minor (0.3.1 → 0.4.0) |
+| `feat!: …`, or a `BREAKING CHANGE:` footer | major (0.4.0 → 1.0.0) |
+| `docs`, `build`, `ci`, `chore`, `refactor`, `test`, `style` | none |
+
+When commits reach `main`, the `release` job runs semantic-release (`release.config.mjs`). If there is a `fix`, `feat` or breaking change since the last `vX.Y.Z` tag, it:
+
+1. adds the entry to `CHANGELOG.md` and sets `version` in `package.json`
+2. builds the `.vsix`
+3. commits both files to `main` as `chore(release): X.Y.Z [skip ci]` and tags `vX.Y.Z`
+4. creates a GitLab Release with the `.vsix` attached (kept in the project's Package Registry)
+
+Pull `main` after a release before you start the next branch. To install a released version, download the `.vsix` from the GitLab Release, or check out its tag and run `make install`.
+
+The `release` job needs the CI/CD variable `GITLAB_TOKEN`, masked and protected: a project access token with the Maintainer role and the `api` and `write_repository` scopes. Project access tokens expire after a year at most, so renew it before then.
 
 ### CI
 
-`.gitlab-ci.yml` runs `typecheck`, `lint`, `test`, SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days.
+`.gitlab-ci.yml` runs `typecheck`, `lint`, `test`, `commitlint` (branches only), SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days. On `main`, `release` runs last.
 
 ## License and security
 

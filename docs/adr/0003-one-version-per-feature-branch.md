@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-23.
+Superseded by [0004](0004-automatic-versions-with-semantic-release.md) on 2026-11-25. Accepted, 2026-11-23.
 
 ## Context
 
