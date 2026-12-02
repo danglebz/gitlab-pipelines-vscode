@@ -457,10 +457,15 @@ export class GitLabClient {
     }
   }
 
-  /** `render_html=true` adds `title_html` and `description_html`. */
+  /**
+   * `render_html=true` adds `title_html` and `description_html`. `with_merge_status_recheck=true` asks GitLab to
+   * recalculate the merge status: GitLab computes it lazily and answers `detailed_merge_status: unchecked` until
+   * something requests a check (F37). GitLab documents the parameter as a request, not a guarantee, and an older
+   * instance ignores it, so `unchecked` can still come back once. Still a plain GET.
+   */
   async getMergeRequest(project: number | string, iid: number): Promise<GlMergeRequestDetail> {
     const path = `projects/${projectSegment(project)}/merge_requests/${mergeRequestIid(iid)}`;
-    return (await this.#json<GlMergeRequestDetail>('GET', path, { render_html: true })).data;
+    return (await this.#json<GlMergeRequestDetail>('GET', path, { render_html: true, with_merge_status_recheck: true })).data;
   }
 
   /** One page of the commits of a merge request, newest first (GitLab's order). `more` is true when there is a next page. */

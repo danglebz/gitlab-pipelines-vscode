@@ -4,7 +4,7 @@ import type { AccountStore } from './accounts.ts';
 import { getConfig } from './config.ts';
 import { errorMessage } from './gitlab.ts';
 import type { JobLogProvider } from './jobLog.ts';
-import { displayState, loadMergeRequestDetail, overviewKey, type MergeRequestDetail, type MergeRequestRef } from './mergeRequest.ts';
+import { displayState, loadMergeRequestDetail, mergeStatusKey, overviewKey, type MergeRequestDetail, type MergeRequestRef } from './mergeRequest.ts';
 import { acceptMessage, loadErrorFrom, renderSections, renderShell, type LoadError, type OverviewState, type Sections } from './mrPage.ts';
 import { neutralizeLinks } from './util.ts';
 
@@ -13,6 +13,11 @@ const NO_TOKEN = 'No token stored for this account';
 const ACCOUNT_REMOVED = 'This account has been removed';
 /** Shown in the error panel when GitLab answered with data the page cannot draw (a field the page needs is not there). */
 const UNDRAWABLE = 'GitLab sent data for this merge request that the page cannot show';
+
+/** Merge status keys that say GitLab is still working out mergeability (spec AC-10): the answer to ask again for is a few seconds away. */
+const COMPUTING = new Set(['unchecked', 'checking', 'preparing']);
+/** The waits before the first and the second quick re-check, in ms, each counted from the end of the load before it. Then the normal interval. */
+const QUICK_WAITS: readonly number[] = [3_000, 10_000];
 
 const SECTION_KEYS = ['title', 'banner', 'header', 'main', 'aside'] as const satisfies ReadonlyArray<keyof Sections>;
 
@@ -41,8 +46,13 @@ interface Tab {
    * A load applies its answer only while its own number is still current; any other answer is dropped.
    */
   seq: number;
-  /** Ms epoch when the last load ended (or the first data arrived): the next automatic refresh is one interval after it. */
+  /** Ms epoch when the last load ended (or the first data arrived): the next automatic refresh is one interval (or a quick wait) after it. */
   loadedAt: number;
+  /**
+   * Quick re-checks started since the merge status was last seen settled (at most `QUICK_WAITS.length`, spec AC-10).
+   * Only a load that really starts counts, so a timer that is cleared or moved never uses one up; a settled status resets it.
+   */
+  quickChecks: number;
   timer: ReturnType<typeof setTimeout> | undefined;
   /** What the page was last sent, in full. `ready` clears it, because a page that asks has lost whatever it showed. */
   posted: Sections | undefined;
@@ -61,6 +71,11 @@ function isLive(detail: MergeRequestDetail | undefined): boolean {
   if (!detail) return true; // nothing loaded yet: the state is not known, so the next tick tries again
   const state = displayState(detail.mr);
   return state === 'open' || state === 'draft';
+}
+
+/** The merge status is one GitLab is still computing (`unchecked`, `checking`, `preparing`). A merged or closed merge request is `not_open`, never one of them. */
+function isComputing(detail: MergeRequestDetail | undefined): boolean {
+  return detail !== undefined && COMPUTING.has(mergeStatusKey(detail.mr));
 }
 
 /**
@@ -160,6 +175,7 @@ export class MergeRequestOverview implements vscode.Disposable {
       inFlight: false,
       seq: 0,
       loadedAt: Date.now(),
+      quickChecks: 0,
       timer: undefined,
       posted: undefined,
       manual: false,
@@ -246,9 +262,10 @@ export class MergeRequestOverview implements vscode.Disposable {
   /**
    * Never rejects. One request set at a time: a load while one runs is not started (a Refresh click still shows as "Refreshing…").
    * `silent` is a timer's refresh: it does not flip the page to "Refreshing…", so a refresh that finds nothing new posts nothing.
+   * `quick` marks a silent refresh that `schedule` planned for a merge status still being computed; it counts against `quickChecks` once it starts.
    * `supersede` starts anyway and makes the running load's answer stale (a new token).
    */
-  private async load(tab: Tab, opts: { silent?: boolean; supersede?: boolean } = {}): Promise<void> {
+  private async load(tab: Tab, opts: { silent?: boolean; quick?: boolean; supersede?: boolean } = {}): Promise<void> {
     if (tab.disposed || tab.removed) return;
     if (tab.inFlight && !opts.supersede) {
       this.showRefreshing(tab, opts.silent);
@@ -263,6 +280,7 @@ export class MergeRequestOverview implements vscode.Disposable {
     tab.timer = undefined;
     const seq = ++tab.seq;
     tab.inFlight = true;
+    if (opts.quick) tab.quickChecks++;
     this.showRefreshing(tab, opts.silent);
 
     let detail: MergeRequestDetail | undefined;
@@ -296,6 +314,7 @@ export class MergeRequestOverview implements vscode.Disposable {
   private settle(tab: Tab, detail: MergeRequestDetail | undefined, error: LoadError | undefined): void {
     tab.inFlight = false;
     tab.loadedAt = Date.now();
+    if (detail && !isComputing(detail)) tab.quickChecks = 0; // a settled status (or a merge request that is no longer open): the next unsettled one starts over
     tab.state = {
       ...tab.state,
       refreshing: false,
@@ -322,18 +341,23 @@ export class MergeRequestOverview implements vscode.Disposable {
   }
 
   /**
-   * The next automatic refresh: one interval after the last load, only while the tab is visible and the merge request is
-   * open or draft. Called after every load, when the tab is shown or hidden, and when the interval setting changes.
-   * With a load running there is nothing to plan: its end calls this again.
+   * The next automatic refresh, only while the tab is visible and the merge request is open or draft: one interval after the
+   * last load, or sooner (3 s, then 10 s) while the last load succeeded with a merge status GitLab is still computing, for
+   * at most two quick re-checks until the status settles (AC-10, F37). Always counted from the end of the last load, so
+   * calling this again (a tab shown or hidden, a new interval) moves nothing. Called after every load, when the tab is
+   * shown or hidden, and when the interval setting changes. With a load running there is nothing to plan: its end calls this again.
    */
   private schedule(tab: Tab): void {
     clearTimeout(tab.timer);
     tab.timer = undefined;
     if (tab.disposed || tab.removed || tab.inFlight || !tab.panel.visible || !isLive(tab.state.detail)) return;
-    const wait = Math.max(0, tab.loadedAt + getConfig().pollInterval * 1000 - Date.now());
+    // A failed refresh keeps the old data on the page but is not an answer about the status: the normal interval applies.
+    const quick = tab.state.error === undefined && tab.quickChecks < QUICK_WAITS.length && isComputing(tab.state.detail);
+    const after = quick ? QUICK_WAITS[tab.quickChecks] : getConfig().pollInterval * 1000;
+    const wait = Math.max(0, tab.loadedAt + after - Date.now());
     tab.timer = setTimeout(() => {
       tab.timer = undefined;
-      void this.load(tab, { silent: true });
+      void this.load(tab, { silent: true, quick });
     }, wait);
   }
 
