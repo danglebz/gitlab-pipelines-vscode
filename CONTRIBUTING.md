@@ -49,6 +49,12 @@ To try a change in your own VS Code, run `make install`: it builds the `.vsix` a
 
 The project lives on GitHub, at [danglebz/gitlab-pipelines-vscode](https://github.com/danglebz/gitlab-pipelines-vscode) (ADR 0009 in `docs/adr/`). Work on a branch, push it, and open a pull request into `main`. CI runs on the pull request; merge it once the checks pass.
 
+`main` is protected by a ruleset named `main` (Settings → Rules → Rulesets, ADR 0012):
+
+- Changes reach `main` only through a pull request. Nobody pushes to it directly, and it can't be force-pushed or deleted.
+- The `typecheck`, `lint`, `test`, `commitlint` and `package` checks must pass before a pull request can be merged. No approval is required, because the project has one maintainer.
+- The release pull request from Release Please has no checks (see Commits and releases). A repository admin merges it with the ruleset bypass: tick **Merge without waiting for requirements to be met** on GitHub, or run `gh pr merge <number> --merge --admin`.
+
 Commits are authored as `DABz <3079508+danglebz@users.noreply.github.com>`, a GitHub noreply address, so no personal address enters the history. Set it in your clone with `git config user.name` and `git config user.email`.
 
 The repository is public, so everything on `main` is, not only the files in the `.vsix`. Keep internal hostnames, home paths and company names out of every file, not just the package.
@@ -95,6 +101,24 @@ The jobs of `ci.yml`:
 The `release` job uses the built-in `GITHUB_TOKEN` with `contents`, `pull-requests` and `issues` write, so there is no secret to store or renew. Two things follow from that:
 
 - The repository setting **Allow GitHub Actions to create and approve pull requests** (Settings → Actions → General → Workflow permissions) must be on, or Release Please can't open the release pull request.
-- Actions never pushes to `main`. If you add a ruleset to `main` that requires status checks, remember that the release pull request has none.
+- Actions never pushes to `main`, so the ruleset on `main` needs no exception for it. The release pull request has no checks, so an admin merges it with the ruleset bypass (see Branches and pull requests).
 
 Third-party actions are pinned to a commit SHA, with the version in a comment. Update the SHA and the comment together.
+
+## Dependencies
+
+Dependabot (`.github/dependabot.yml`) opens pull requests every Monday:
+
+- one for the minor and patch updates of the npm dependencies, and one for each major update
+- one for the GitHub Actions, in the workflows and in `.github/actions/setup/`, with each SHA and its version comment updated together
+
+It only proposes versions that have been out for 14 days, the same rule as for pinning an action by hand. Security updates don't wait. CI runs on these pull requests like on any other; merge them once the checks pass.
+
+Its commits are `build(deps)`, `build(deps-dev)` or `ci(deps)`, so they release nothing. That is right for build tools, but `sanitize-html` and its dependencies are bundled into `dist/extension.js` and reach users. When a Dependabot pull request updates one of them, squash-merge it with a title such as `fix(deps): update sanitize-html to 2.19.0`, so that Release Please releases it.
+
+Dependabot never updates two dependencies:
+
+- `@types/vscode` stays at the lowest VS Code version that `engines.vscode` accepts (1.90.0). vsce refuses a newer one, and it would let the code use APIs that VS Code 1.90 doesn't have. Raise both together, by hand.
+- `@types/node` gets no major updates, because `engines.node` still accepts Node 22.
+
+`package.json` has one `pnpm.overrides` entry. It moves the `minimatch` that `@vscode/vsce` uses to `^11.0.8`, because vsce 4.1.1 still asks for a minimatch 10 with two advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). Remove it once vsce depends on minimatch 11 itself.

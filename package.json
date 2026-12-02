@@ -550,7 +550,10 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "@vscode/vsce>minimatch": "^11.0.8"
+    }
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
