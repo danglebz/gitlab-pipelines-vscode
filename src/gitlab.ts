@@ -241,6 +241,48 @@ function pageSize(perPage: number): number {
   if (!Number.isSafeInteger(perPage) || perPage <= 0) throw new RangeError('A page size must be a positive integer');
   return perPage;
 }
+
+const MAX_REDIRECTS = 3;
+const REDIRECT_REFUSED = ' — the token is not sent there; SSO or Cloudflare Access may be in the way';
+/** The 3xx statuses a GET follows (spec §7.2). Any other 3xx, with or without a Location, is an HTTP error. */
+const GET_REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+/** The only 3xx statuses a POST follows: they keep the method and the body. */
+const POST_REDIRECT_STATUSES: ReadonlySet<number> = new Set([307, 308]);
+/** A POST (retry, cancel, play) is never turned into another request: the action has run once already. */
+const POST_REDIRECT_REFUSED = 'GitLab answered with a redirect — the action was not sent again';
+
+/** `Location` resolved against the URL that sent it (it may be relative), or `undefined` when it does not parse. */
+function redirectTarget(location: string, from: URL): URL | undefined {
+  try {
+    return new URL(location, from);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Lets the connection go back to the pool. The body of a redirect is never read. */
+async function discardBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // already closed
+  }
+}
+
+/**
+ * R12: whether the client may follow a redirect from `from` to `to` for the account at `base`, sending the token along.
+ * Only the origin of `base` qualifies, or that same host and port (`URL.host`, so a default port may be left out) on
+ * `https:` when the base URL is `http:`. `from` is the URL that answered with the redirect and has to be on that host
+ * as well. Nothing else, so a login gateway or a proxy on another host, port or scheme never receives the token, and
+ * `https:` never goes back to `http:` on another origin.
+ */
+export function isAllowedRedirect(from: URL, to: URL, base: string): boolean {
+  const origin = new URL(normalizeBaseUrl(base));
+  if (to.origin === origin.origin) return true;
+  // `to` is on another origin here: for an https base, https on the same host and port would be the same origin, so only an http base can match.
+  return to.protocol === 'https:' && to.host === origin.host && from.host === origin.host;
+}
+
 export class GitLabClient {
   readonly baseUrl: string;
   readonly #token: string;
@@ -253,24 +295,49 @@ export class GitLabClient {
   }
 
   async #send(method: 'GET' | 'POST', path: string, query?: Query): Promise<Response> {
-    const url = new URL(`${this.baseUrl}/api/v4/${path}`);
+    let url = new URL(`${this.baseUrl}/api/v4/${path}`);
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v === undefined) continue;
       if (Array.isArray(v)) for (const x of v) url.searchParams.append(k, x);
       else url.searchParams.set(k, String(v));
     }
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method,
-        headers: { 'PRIVATE-TOKEN': this.#token, Accept: 'application/json' },
-        signal: AbortSignal.timeout(this.#timeoutMs),
-      });
-    } catch (e) {
-      throw new GitLabError(networkMessage(e, url.host), undefined);
+    // One timeout for the whole chain, as it was when `fetch` followed redirects itself.
+    const signal = AbortSignal.timeout(this.#timeoutMs);
+    for (let hops = 0; ; hops++) {
+      let res: Response;
+      try {
+        // `redirect: 'manual'` hands the 3xx back, so the token only goes where `isAllowedRedirect` says (R12).
+        res = await fetch(url, {
+          method,
+          headers: { 'PRIVATE-TOKEN': this.#token, Accept: 'application/json' },
+          redirect: 'manual',
+          signal,
+        });
+      } catch (e) {
+        throw new GitLabError(networkMessage(e, url.host), undefined);
+      }
+      // A GET follows 301, 302, 303, 307 and 308 only: any other 3xx (300, 304, 305, 306 ...) is an HTTP error here (F25).
+      // A POST looks at every 3xx that has a Location, so the origin check below always runs first.
+      const redirecting = res.status >= 300 && res.status < 400 && (method === 'POST' || GET_REDIRECT_STATUSES.has(res.status));
+      const location = redirecting ? res.headers.get('location') : null;
+      if (location === null) {
+        if (!res.ok) throw new GitLabError(httpMessage(res.status, await readDetail(res)), res.status);
+        return res;
+      }
+      await discardBody(res);
+      // The origin check comes first, for every method: a redirect to another origin always says where it pointed.
+      const target = redirectTarget(location, url);
+      if (!target || !isAllowedRedirect(url, target, this.baseUrl)) {
+        throw new GitLabError(`Redirected to ${target ? target.host || target.protocol : 'an unreadable address'}${REDIRECT_REFUSED}`, res.status, 'redirect');
+      }
+      // Allowlist: only 307 and 308 keep the method. After any other 3xx (301, 302, 303, 300, 304 ...) the action may
+      // already have run, and following it would send the POST again (F15).
+      if (method === 'POST' && !POST_REDIRECT_STATUSES.has(res.status)) {
+        throw new GitLabError(POST_REDIRECT_REFUSED, res.status, 'redirect');
+      }
+      if (hops >= MAX_REDIRECTS) throw new GitLabError('Too many redirects', res.status, 'redirect');
+      url = target;
     }
-    if (!res.ok) throw new GitLabError(httpMessage(res.status, await readDetail(res)), res.status);
-    return res;
   }
 
   async #json<T>(method: 'GET' | 'POST', path: string, query?: Query): Promise<{ data: T; res: Response }> {
