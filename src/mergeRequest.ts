@@ -204,10 +204,12 @@ function pipelineProjectId(pipeline: GlPipelineDetail, mr: GlMergeRequestDetail)
 /**
  * The merge request first (its errors reject), then commits, approvals and jobs in parallel. A failure of commits
  * or jobs becomes `commitsError` or `jobsError` and the rest still loads. Approvals are best effort (R10): when they
- * cannot be read `approvedBy` is undefined, with no message. With no pipeline there is no jobs request.
+ * cannot be read `approvedBy` is undefined, with no message. With no pipeline there is no jobs request. Entries that
+ * are not objects are dropped from `commits`, `jobs`, `approvedBy`, `mr.reviewers` and `mr.assignees`, and entries
+ * that are not strings from `mr.labels`, so the page never meets a null in them (F27).
  */
 export async function loadMergeRequestDetail(client: GitLabClient, ref: MergeRequestRef): Promise<MergeRequestDetail> {
-  const mr = await client.getMergeRequest(ref.project, ref.iid);
+  const mr = cleanLists(await client.getMergeRequest(ref.project, ref.iid));
   const pipeline = mr.head_pipeline ?? mr.pipeline ?? undefined;
 
   const [commits, approvals, jobs] = await Promise.all([
@@ -227,20 +229,46 @@ export async function loadMergeRequestDetail(client: GitLabClient, ref: MergeReq
     fetchedAt: Date.now(),
   };
   if (commits.ok) {
-    detail.commits = commits.value.items;
+    detail.commits = onlyObjects<GlCommit>(commits.value.items);
     detail.moreCommits = commits.value.more;
   } else {
     detail.commitsError = commits.error;
   }
-  if (jobs?.ok) detail.jobs = jobs.value;
+  if (jobs?.ok) detail.jobs = onlyObjects<GlJob>(jobs.value);
   else if (jobs) detail.jobsError = jobs.error;
   return detail;
 }
 
-/** The users in `approved_by`, in GitLab's order; an entry without a user object is skipped. */
+/** The users in `approved_by`, in GitLab's order; an entry that is not an object, or has no user object, is skipped. */
 function approvedUsers(approvals: GlApprovals | undefined): GlUser[] | undefined {
   if (!approvals) return undefined;
-  return approvals.approved_by.flatMap((entry) => (typeof entry?.user === 'object' && entry.user !== null ? [entry.user] : []));
+  return onlyObjects<{ user?: unknown }>(approvals.approved_by).flatMap((entry) => onlyObjects<GlUser>([entry.user]));
+}
+
+/** A JSON object: not null, not an array, not a string, number or boolean. */
+function isObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The objects in a list, in order (F27). Lists come from GitLab or whatever answers in its place, and the types
+ * cannot promise their entries, so a null or a string is dropped here and nothing downstream has to check. A value
+ * that is not a list gives an empty list.
+ */
+function onlyObjects<T extends object>(list: unknown): T[] {
+  return Array.isArray(list) ? (list as unknown[]).filter((entry): entry is T => isObject(entry)) : [];
+}
+
+/**
+ * A copy of the merge request whose `reviewers` and `assignees` hold only objects and whose `labels` hold only
+ * strings (F27). A list GitLab did not send stays absent; one that is present but not a list reads as empty.
+ */
+function cleanLists(mr: GlMergeRequestDetail): GlMergeRequestDetail {
+  const clean = { ...mr };
+  if (clean.reviewers !== undefined) clean.reviewers = onlyObjects<GlUser>(clean.reviewers);
+  if (clean.assignees !== undefined) clean.assignees = onlyObjects<GlUser>(clean.assignees);
+  if (clean.labels !== undefined) clean.labels = Array.isArray(clean.labels) ? (clean.labels as unknown[]).filter((label): label is string => typeof label === 'string') : [];
+  return clean;
 }
 
 /**

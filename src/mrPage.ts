@@ -3,7 +3,8 @@
 //
 // Rules for every function in this file (spec §6, §8):
 // - GitLab-supplied and server-supplied text reaches the page only through `escapeHtml`, and every attribute value is double-quoted.
-// - Every `href` comes from `safeHref`.
+// - Every `href` comes from `safeHref`; a link built from GitLab data (web_url and so on) comes from `accountHref`, which also
+//   keeps it on the account's own origin. Only a link inside the sanitized description keeps `safeHref` alone.
 
 import sanitizeHtml from 'sanitize-html';
 import { GitLabError, errorMessage, type GlCommit, type GlJob, type GlMergeRequestDetail, type GlPipelineDetail, type GlUser } from './gitlab.ts';
@@ -42,7 +43,7 @@ export interface OverviewState {
   accountLabel: string;
   baseUrl: string;
   iid: number;
-  /** Known before the first load: the pasted/linked URL (already matched to the account), mr.web_url from the view, or `<project web_url>/-/merge_requests/<iid>` from a pipeline. Rendered only through safeHref. */
+  /** Known before the first load: the pasted/linked URL (already matched to the account), mr.web_url from the view, or `<project web_url>/-/merge_requests/<iid>` from a pipeline. Rendered only through accountHref. */
   webUrl?: string;
   /** Undefined until the first successful load. */
   detail?: MergeRequestDetail;
@@ -113,7 +114,7 @@ const FRAGMENT_BASE = 'http://fragment.invalid/';
 
 /**
  * The only way an href is built, for description links and for URLs from GitLab data (web_url and so on).
- * Keeps http:, https:, and mailto: with its query removed (and refused when its address holds an encoded `?` or `&`);
+ * Keeps http:, https:, and mailto: with its query removed (and refused when its address holds an encoded `?`, `&`, CR or LF);
  * `#…` fragments pass, serialised by the URL parser (so no quote,
  * angle bracket or space is left in them). A value that doesn't start with a scheme and resolves off the base URL's origin
  * (`//evil`, `/\evil`, `\\evil`) is rejected, and so is every other scheme.
@@ -144,8 +145,9 @@ export function safeHref(raw: string, baseUrl: string): string | undefined {
 
   // Judge the parsed URL, not the text: the URL parser drops tabs and newlines inside a scheme (`java\tscript:`).
   if (url.protocol === 'mailto:') {
-    // A percent-encoded `?` or `&` in the address is decoded by the mail client into a header or a body field.
-    if (/%3f|%26/i.test(url.pathname)) return undefined;
+    // A percent-encoded `?` or `&` in the address is decoded by the mail client into a header or a body field, and an
+    // encoded CR or LF into a new header line.
+    if (/%3f|%26|%0d|%0a/i.test(url.pathname)) return undefined;
     url.search = '';
     url.hash = '';
     return url.href;
@@ -153,6 +155,29 @@ export function safeHref(raw: string, baseUrl: string): string | undefined {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
   if (!HAS_SCHEME.test(text) && (!base || url.origin !== base.origin)) return undefined;
   return url.href;
+}
+
+/**
+ * `safeHref` for a link built from GitLab data (an MR, pipeline, commit or milestone `web_url`, or a link the extension
+ * derives from one): the result must also be on the account's own origin (scheme, host and port of `baseUrl`), otherwise
+ * undefined. A server that answers with a `web_url` on another host (or `http:` for an `https:` account, or another port)
+ * therefore gets no link, and nothing the extension opens leaves the instance the token belongs to. A relative `raw`
+ * resolves on `baseUrl` and passes. `mailto:` and `#fragment` have no account origin and are refused; links inside the
+ * sanitized description are not built here (they keep `safeHref`, because a description may link anywhere).
+ * Pure, and shared with `commands.ts` and `notifier.ts`.
+ */
+export function accountHref(raw: string, baseUrl: string): string | undefined {
+  const href = safeHref(raw, baseUrl);
+  if (href === undefined) return undefined;
+  let origin: string;
+  let accountOrigin: string;
+  try {
+    origin = new URL(href).origin; // `#fragment` is not a URL, and `mailto:` has the opaque origin "null": both fail the test below
+    accountOrigin = new URL(baseUrl).origin;
+  } catch {
+    return undefined;
+  }
+  return origin !== 'null' && origin === accountOrigin ? href : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -944,7 +969,7 @@ function openInGitLab(href: string | undefined): string {
     : `<a class="btn" href="${escapeHtml(href)}" data-action="openInGitLab">Open in GitLab</a>`;
 }
 
-/** `<name>` as a link when `href` survived safeHref, plain text when it did not. `html` is already escaped. */
+/** `<name>` as a link when `href` survived accountHref, plain text when it did not. `html` is already escaped. */
 const linkOrText = (href: string | undefined, html: string): string => (href === undefined ? html : `<a href="${escapeHtml(href)}">${html}</a>`);
 
 /** Always a pair: the glyph is decoration and the word beside it says the same thing (§9.7). */
@@ -1017,7 +1042,7 @@ function headerOf(state: OverviewState, detail: MergeRequestDetail): string {
     '<div class="toolbar">' +
     `<span class="updated">Last updated ${esc(clock(updated))}</span>` +
     refreshButton(refreshing ? 'Refreshing…' : 'Refresh', refreshing) +
-    openInGitLab(safeHref(mr.web_url, state.baseUrl)) +
+    openInGitLab(accountHref(mr.web_url, state.baseUrl)) +
     '</div></div>' +
     `<p class="meta">${metaLine}</p>`
   );
@@ -1055,8 +1080,8 @@ const UPDATE_TOKEN_BUTTON = '<button type="button" class="btn btn-primary" data-
  */
 function errorPanel(state: OverviewState, error: LoadError): string {
   const view = ERROR_VIEW[error.kind] ?? ERROR_VIEW.other;
-  // Open in GitLab needs a URL that survives safeHref; without one there is nowhere to go, so the button is left out.
-  const webHref = view.openInGitLab ? safeHref(state.webUrl ?? '', state.baseUrl) : undefined;
+  // Open in GitLab needs a URL that survives accountHref; without one there is nowhere to go, so the button is left out.
+  const webHref = view.openInGitLab ? accountHref(state.webUrl ?? '', state.baseUrl) : undefined;
   const buttons = (view.updateToken ? UPDATE_TOKEN_BUTTON : '') + (view.refresh ? refreshButton('Refresh', false) : '') + (webHref === undefined ? '' : openInGitLab(webHref));
   return (
     '<section class="notice" role="alert" data-section="error">' +
@@ -1172,7 +1197,7 @@ function ciSection(state: OverviewState, detail: MergeRequestDetail): string {
   const { pipeline, jobs } = detail;
   if (!pipeline) return section('ci', 'CI', '<p class="muted">No pipeline for this merge request</p>');
 
-  const link = linkOrText(safeHref(pipeline.web_url, state.baseUrl), `Pipeline #${esc(pipeline.iid)}`);
+  const link = linkOrText(accountHref(pipeline.web_url, state.baseUrl), `Pipeline #${esc(pipeline.iid)}`);
   const summary = [`${glyphHtml(glyphOf(pipeline.status))} ${esc(statusText(pipeline.status))}`, link, esc(pipelineDuration(pipeline, state.now)), esc(timeAgo(pipeline.created_at, state.now))];
   let body = `<p class="ci-summary">${summary.filter((part) => part !== '').join(' · ')}</p>`;
 
@@ -1251,14 +1276,14 @@ function descriptionSection(state: OverviewState, mr: GlMergeRequestDetail): str
 }
 
 function tooLongLine(state: OverviewState, mr: GlMergeRequestDetail): string {
-  return `<p>${linkOrText(safeHref(mr.web_url, state.baseUrl), 'Description too long — see it in GitLab')}</p>`;
+  return `<p>${linkOrText(accountHref(mr.web_url, state.baseUrl), 'Description too long — see it in GitLab')}</p>`;
 }
 
 // Commits and comments ---------------------------------------------------------------------------------
 
-/** The merge request's own URL, with a path and a fragment added: `<web_url>/commits`, `<web_url>#notes`. Through safeHref, like every href. */
+/** The merge request's own URL, with a path and a fragment added: `<web_url>/commits`, `<web_url>#notes`. Through accountHref, like every link built from GitLab data. */
 function mergeRequestLink(state: OverviewState, mr: GlMergeRequestDetail, extra: { path?: string; hash?: string }): string | undefined {
-  const href = safeHref(mr.web_url, state.baseUrl);
+  const href = accountHref(mr.web_url, state.baseUrl);
   if (href === undefined) return undefined;
   let url: URL;
   try {
@@ -1270,7 +1295,7 @@ function mergeRequestLink(state: OverviewState, mr: GlMergeRequestDetail, extra:
   url.search = '';
   url.hash = extra.hash ?? '';
   if (extra.path) url.pathname = `${url.pathname.replace(/\/+$/, '')}${extra.path}`;
-  return safeHref(url.href, state.baseUrl);
+  return accountHref(url.href, state.baseUrl);
 }
 
 /** The project's web URL, for a commit that came without one: the merge request's URL up to `/-/merge_requests/`, else the instance and the project path. */
@@ -1282,8 +1307,8 @@ function projectUrl(state: OverviewState, detail: MergeRequestDetail): string {
 
 function commitRow(state: OverviewState, detail: MergeRequestDetail, commit: GlCommit): string {
   const href =
-    safeHref(commit.web_url ?? '', state.baseUrl) ??
-    (typeof commit.id === 'string' ? safeHref(`${projectUrl(state, detail)}/-/commit/${encodeURIComponent(commit.id)}`, state.baseUrl) : undefined);
+    accountHref(commit.web_url ?? '', state.baseUrl) ??
+    (typeof commit.id === 'string' ? accountHref(`${projectUrl(state, detail)}/-/commit/${encodeURIComponent(commit.id)}`, state.baseUrl) : undefined);
   const when = commit.authored_date ?? commit.created_at;
   const meta = [`<code class="sha">${esc(commit.short_id)}</code>`, esc(commit.author_name), esc(timeAgo(when, state.now))].filter((part) => part !== '');
   return `<li>${linkOrText(href, esc(commit.title))} <span class="muted">${meta.join(' · ')}</span></li>`;
@@ -1331,7 +1356,7 @@ function labels(names: readonly string[] | undefined): string {
 function milestone(state: OverviewState, mr: GlMergeRequestDetail): string {
   const { milestone: m } = mr;
   if (!m || typeof m.title !== 'string') return noneLine;
-  return `<p>${linkOrText(m.web_url === undefined ? undefined : safeHref(m.web_url, state.baseUrl), esc(m.title))}</p>`;
+  return `<p>${linkOrText(m.web_url === undefined ? undefined : accountHref(m.web_url, state.baseUrl), esc(m.title))}</p>`;
 }
 
 function asideOf(state: OverviewState, detail: MergeRequestDetail): string {
