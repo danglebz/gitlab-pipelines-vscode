@@ -20,7 +20,7 @@ update: ## Pull the latest code, then build and install it
 	pnpm install --frozen-lockfile
 	@$(MAKE) --no-print-directory install
 
-# Versions are not set here: the `release` job (semantic-release, .github/workflows/ci.yml) picks them when commits reach main.
+# Versions are not set here: Release Please (the `release` job in .github/workflows/ci.yml) picks them in its release pull request.
 
 # --- Development -----------------------------------------------------------
 
