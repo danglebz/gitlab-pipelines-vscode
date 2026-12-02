@@ -6,6 +6,14 @@
   "publisher": "danglebz",
   "private": true,
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/danglebz/gitlab-pipelines-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/danglebz/gitlab-pipelines-vscode/issues"
+  },
+  "homepage": "https://github.com/danglebz/gitlab-pipelines-vscode#readme",
   "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.90.0",
@@ -537,7 +545,7 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.ts",
-    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
