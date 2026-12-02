@@ -1,9 +1,9 @@
-# CI and releases for the GitLab Pipelines VS Code extension (ADR 0009).
+# CI and releases for the GitLab Pipelines VS Code extension (ADR 0009, ADR 0010).
 #
 #   typecheck, lint, test   every push to a branch and every pull request
 #   commitlint              pull requests only: every commit must follow Conventional Commits
 #   package                 builds the .vsix and keeps it as a workflow artifact for 30 days
-#   release                 pushes to main only, after the jobs above pass: semantic-release (release.config.mjs)
+#   release                 pushes to main only, after the jobs above pass: Release Please (release-please-config.json)
 #
 # Third-party actions are pinned to a commit SHA, with the version it is in the comment.
 # Pick a version that is at least two weeks old, and update the SHA and the comment together.
@@ -55,7 +55,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
-  # The release job reads these messages to pick the next version, so each commit of a pull request is checked
+  # Release Please reads these messages to pick the next version, so each commit of a pull request is checked
   # (commitlint.config.mjs). Full history, so the base and head commits are both there.
   commitlint:
     if: github.event_name == 'pull_request'
@@ -90,36 +90,49 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # semantic-release on every push to main, after the checks pass. A fix or feat since the last vX.Y.Z tag makes
-  # a release: CHANGELOG entry, version, "chore(release): X.Y.Z [skip ci]" commit, tag and GitHub Release with the
-  # .vsix. Other commit types end the job with "no relevant changes".
-  # It uses the built-in GITHUB_TOKEN, so the push needs no stored secret. main must therefore accept pushes from
-  # GitHub Actions (no branch protection or ruleset that blocks them). A push made with GITHUB_TOKEN starts no new
-  # workflow run, and "[skip ci]" in the message says the same thing.
+  # Release Please on every push to main, after the checks pass (ADR 0010). It works in two steps:
+  #   1. A feat, fix, perf, revert or breaking change since the last vX.Y.Z tag opens or updates the release pull
+  #      request, "chore(main): release X.Y.Z". It sets `version` in package.json and .release-please-manifest.json
+  #      and adds the CHANGELOG.md entry. Other commit types leave it alone.
+  #   2. Merging that pull request is the release: on the push it makes, this job tags vX.Y.Z, creates the GitHub
+  #      Release and attaches the .vsix that the `package` job of this run built from the release commit.
+  # It uses the built-in GITHUB_TOKEN, so there is no secret to store or renew. Two consequences: the repository
+  # setting "Allow GitHub Actions to create and approve pull requests" must be on, or step 1 fails; and a pull
+  # request opened with GITHUB_TOKEN starts no workflow run, so the release pull request shows no checks.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [typecheck, lint, test, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write # the release commit, the tag and the GitHub Release
-    # Never two releases at once, and never cancel one that has started. A release waiting behind it is replaced
+      contents: write # the release branch, the tag, the GitHub Release and its .vsix
+      pull-requests: write # the release pull request
+      issues: write # the "autorelease: pending" and "autorelease: tagged" labels on it
+    # Never two releases at once, and never cancel one that has started. A run waiting behind it is replaced
     # by the newest one, which sees every commit.
     concurrency:
       group: release
       cancel-in-progress: false
-    env:
-      TZ: Asia/Bangkok # CHANGELOG dates are local dates (release.config.mjs)
-      GIT_AUTHOR_NAME: DABz
-      GIT_AUTHOR_EMAIL: 3079508+danglebz@users.noreply.github.com
-      GIT_COMMITTER_NAME: DABz
-      GIT_COMMITTER_EMAIL: 3079508+danglebz@users.noreply.github.com
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          fetch-depth: 0 # semantic-release needs every tag and commit
-          persist-credentials: false # semantic-release pushes with GITHUB_TOKEN itself
-      - uses: ./.github/actions/setup
-      - run: pnpm exec semantic-release
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      # The .vsix of this commit, from the `package` job. On a release commit its name carries the new version.
+      - if: steps.release.outputs.release_created == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gitlab-pipelines-multi-${{ github.sha }}
+      - if: steps.release.outputs.release_created == 'true'
+        run: |
+          vsix="gitlab-pipelines-multi-${VERSION}.vsix"
+          if [ ! -f "$vsix" ]; then
+            echo "::error::The package artifact has no $vsix, so the GitHub Release $TAG has no .vsix. Found: $(printf '%s ' ./*.vsix)"
+            exit 1
+          fi
+          gh release upload "$TAG" "$vsix#VS Code extension (.vsix)" --repo "$GITHUB_REPOSITORY"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          VERSION: ${{ steps.release.outputs.version }}

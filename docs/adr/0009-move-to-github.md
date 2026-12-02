@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-03. Supersedes the hosting parts of [0004](0004-automatic-versions-with-semantic-release.md) (the `release` job on GitLab CI, the `GITLAB_TOKEN` variable, the GitLab Release and Package Registry) and the premise of [0008](0008-public-home-on-github.md) that GitLab stays the origin and the GitHub repository is a copy synced by hand. The rest of both stands.
+Accepted, 2026-12-03. Supersedes the hosting parts of [0004](0004-automatic-versions-with-semantic-release.md) (the `release` job on GitLab CI, the `GITLAB_TOKEN` variable, the GitLab Release and Package Registry) and the premise of [0008](0008-public-home-on-github.md) that GitLab stays the origin and the GitHub repository is a copy synced by hand. The rest of both stands. Its choice to keep semantic-release is superseded by [0010](0010-releases-with-release-please.md) on 2026-12-03.
 
 ## Context
 

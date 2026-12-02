@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "changelog-type": "default",
+  "changelog-sections": [
+    { "type": "feat", "section": "Added" },
+    { "type": "fix", "section": "Fixed" },
+    { "type": "perf", "section": "Changed" },
+    { "type": "revert", "section": "Changed" },
+    { "type": "docs", "section": "Documentation", "hidden": true },
+    { "type": "build", "section": "Build", "hidden": true },
+    { "type": "ci", "section": "CI", "hidden": true },
+    { "type": "chore", "section": "Chores", "hidden": true },
+    { "type": "refactor", "section": "Refactoring", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "style", "section": "Style", "hidden": true }
+  ],
+  "pull-request-header": "Merging this pull request releases the version in its title: the CI `release` job tags it, publishes the GitHub Release and attaches the `.vsix`. Until then, every `feat`, `fix`, `perf`, `revert` or breaking change that reaches `main` is added here.",
+  "packages": {
+    ".": {
+      "package-name": "gitlab-pipelines-multi",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}

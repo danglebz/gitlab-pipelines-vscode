@@ -46,23 +46,26 @@ The repository is public, so everything on `main` is, not only the files in the 
 
 ## Commits and releases
 
-Releases are automatic. Don't edit `version` in `package.json` or add `CHANGELOG.md` entries by hand.
+Releases are made by [Release Please](https://github.com/googleapis/release-please) (ADR 0010). Don't edit `version` in `package.json` or `.release-please-manifest.json`, and don't add `CHANGELOG.md` entries by hand.
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>[(<scope>)][!]: <summary>`, for example `fix(tree): keep the selection after a refresh`. The type decides the next version:
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>[(<scope>)][!]: <summary>`, for example `fix(tree): keep the selection after a refresh`. The type decides the next version and the changelog section:
 
-| Commit | Release |
-|---|---|
-| `fix: …` | patch (0.3.0 → 0.3.1) |
-| `feat: …` | minor (0.3.1 → 0.4.0) |
-| `feat!: …`, or a `BREAKING CHANGE:` footer | major (0.4.0 → 1.0.0) |
-| `docs`, `build`, `ci`, `chore`, `refactor`, `test`, `style` | none |
+| Commit | Release | Changelog section |
+|---|---|---|
+| `fix: …` | patch (1.0.0 → 1.0.1) | Fixed |
+| `perf: …`, `revert: …` | patch | Changed |
+| `feat: …` | minor (1.0.1 → 1.1.0) | Added |
+| `feat!: …`, or a `BREAKING CHANGE:` footer | major (1.1.0 → 2.0.0) | ⚠ BREAKING CHANGES |
+| `docs`, `build`, `ci`, `chore`, `refactor`, `test`, `style` | none | not listed |
 
-When commits reach `main`, the `release` job runs semantic-release (`release.config.mjs`). If there is a `fix`, `feat` or breaking change since the last `vX.Y.Z` tag, it:
+The summary becomes a line in the changelog, so write it for the person who reads the changelog.
 
-1. adds the entry to `CHANGELOG.md` and sets `version` in `package.json`
-2. builds the `.vsix`
-3. commits both files to `main` as `chore(release): X.Y.Z [skip ci]` and tags `vX.Y.Z`
-4. creates a GitHub Release with the `.vsix` attached
+A release takes two steps:
+
+1. When a commit that releases reaches `main`, the `release` job opens or updates the release pull request, `chore(main): release X.Y.Z`. It sets `version` in `package.json` and `.release-please-manifest.json` and adds the `CHANGELOG.md` entry. Each later commit that releases updates the same pull request. You can edit the changelog text in it before you merge.
+2. Merge the release pull request when you want to ship. On that push the `release` job tags `vX.Y.Z`, creates the GitHub Release with the same notes, and attaches the `.vsix` built from that commit.
+
+The release pull request shows no checks: GitHub starts no workflow run for a pull request opened with `GITHUB_TOKEN`. Merging it runs the full CI on `main` before anything is released.
 
 Pull `main` after a release before you start the next branch. To install a released version, download the `.vsix` from its entry on the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), or check out its tag and run `make install`.
 
@@ -73,8 +76,11 @@ GitHub Actions runs one workflow, `.github/workflows/ci.yml`. The steps every jo
 - `typecheck`, `lint` and `test` run on every push to a branch and on every pull request.
 - `commitlint` runs on pull requests only and checks every commit of the pull request.
 - `package` runs after those three pass. It builds the `.vsix` and keeps it as a workflow artifact for 30 days.
-- `release` runs on pushes to `main`, after `typecheck`, `lint`, `test` and `package`. When no commit since the last tag is a `fix`, a `feat` or a breaking change, it ends with "no relevant changes" and releases nothing.
+- `release` runs on pushes to `main`, after `typecheck`, `lint`, `test` and `package`. It runs Release Please (`release-please-config.json`), which opens or updates the release pull request, or, when that pull request has just been merged, tags the release, creates the GitHub Release and attaches the `.vsix` from the `package` job.
 
-The `release` job uses the built-in `GITHUB_TOKEN` with `contents: write`, so there is no secret to store or renew. It does mean `main` must accept pushes from GitHub Actions: if you add branch protection or a ruleset to `main`, let Actions bypass it, or the release commit and the tag can't be pushed.
+The `release` job uses the built-in `GITHUB_TOKEN` with `contents`, `pull-requests` and `issues` write, so there is no secret to store or renew. Two things follow from that:
+
+- The repository setting **Allow GitHub Actions to create and approve pull requests** (Settings → Actions → General → Workflow permissions) must be on, or Release Please can't open the release pull request.
+- Actions never pushes to `main`. If you add a ruleset to `main` that requires status checks, remember that the release pull request has none.
 
 Third-party actions are pinned to a commit SHA, with the version in a comment. Update the SHA and the comment together.
