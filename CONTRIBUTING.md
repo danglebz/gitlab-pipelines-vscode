@@ -98,3 +98,21 @@ The `release` job uses the built-in `GITHUB_TOKEN` with `contents`, `pull-reques
 - Actions never pushes to `main`. If you add a ruleset to `main` that requires status checks, remember that the release pull request has none.
 
 Third-party actions are pinned to a commit SHA, with the version in a comment. Update the SHA and the comment together.
+
+## Dependencies
+
+Dependabot (`.github/dependabot.yml`) opens pull requests every Monday:
+
+- one for the minor and patch updates of the npm dependencies, and one for each major update
+- one for the GitHub Actions, in the workflows and in `.github/actions/setup/`, with each SHA and its version comment updated together
+
+It only proposes versions that have been out for 14 days, the same rule as for pinning an action by hand. Security updates don't wait. CI runs on these pull requests like on any other; merge them once the checks pass.
+
+Its commits are `build(deps)`, `build(deps-dev)` or `ci(deps)`, so they release nothing. That is right for build tools, but `sanitize-html` and its dependencies are bundled into `dist/extension.js` and reach users. When a Dependabot pull request updates one of them, squash-merge it with a title such as `fix(deps): update sanitize-html to 2.19.0`, so that Release Please releases it.
+
+Dependabot never updates two dependencies:
+
+- `@types/vscode` stays at the lowest VS Code version that `engines.vscode` accepts (1.90.0). vsce refuses a newer one, and it would let the code use APIs that VS Code 1.90 doesn't have. Raise both together, by hand.
+- `@types/node` gets no major updates, because `engines.node` still accepts Node 22.
+
+`package.json` has one `pnpm.overrides` entry. It moves the `minimatch` that `@vscode/vsce` uses to `^11.0.8`, because vsce 4.1.1 still asks for a minimatch 10 with two advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). Remove it once vsce depends on minimatch 11 itself.

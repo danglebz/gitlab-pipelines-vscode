@@ -1,0 +1,48 @@
+# Dependabot keeps the dev dependencies and the pinned actions current (ADR 0012).
+#
+# - Weekly, and only versions that have been out for 14 days (cooldown), the same rule CONTRIBUTING.md sets for
+#   pinning an action by hand. Security updates ignore the cooldown and come as soon as an advisory is out.
+# - Commit messages follow Conventional Commits with types that release nothing: build(deps) or build(deps-dev)
+#   for packages, ci(deps) for actions. commitlint.config.mjs skips Dependabot's commits, whose bodies it writes itself.
+# - For a SHA-pinned action, Dependabot updates the SHA and the version in the comment together.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
+    groups:
+      # Minor and patch updates in one pull request; each major update gets its own.
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Must stay at the lowest VS Code version that engines.vscode accepts: vsce refuses a newer @types/vscode,
+      # and newer types would let the code call APIs that VS Code 1.90 doesn't have.
+      - dependency-name: '@types/vscode'
+      # Node 22 is the oldest version engines.node accepts; a newer major's types would allow APIs it lacks.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ['*']
