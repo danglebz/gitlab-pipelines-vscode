@@ -1,5 +1,5 @@
 // Commit messages follow Conventional Commits: `<type>[(<scope>)][!]: <summary>`.
-// The `commitlint` CI job checks every commit on a branch that isn't on main yet.
+// The `commitlint` job (.github/workflows/ci.yml) checks every commit of a pull request.
 // semantic-release reads the same format to pick the next version (release.config.mjs).
 export default {
   extends: ['@commitlint/config-conventional'],

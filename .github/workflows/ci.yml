@@ -1,0 +1,125 @@
+# CI and releases for the GitLab Pipelines VS Code extension (ADR 0009).
+#
+#   typecheck, lint, test   every push to a branch and every pull request
+#   commitlint              pull requests only: every commit must follow Conventional Commits
+#   package                 builds the .vsix and keeps it as a workflow artifact for 30 days
+#   release                 pushes to main only, after the jobs above pass: semantic-release (release.config.mjs)
+#
+# Third-party actions are pinned to a commit SHA, with the version it is in the comment.
+# Pick a version that is at least two weeks old, and update the SHA and the comment together.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+# The workflow can read the repository and nothing else. The release job asks for more.
+permissions:
+  contents: read
+
+# A new push to a branch or pull request cancels the run still going for it. Runs on main are never
+# cancelled, because one of them may be releasing; they queue instead.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test
+
+  # The release job reads these messages to pick the next version, so each commit of a pull request is checked
+  # (commitlint.config.mjs). Full history, so the base and head commits are both there.
+  commitlint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  package:
+    needs: [typecheck, lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # stdin from /dev/null, so a vsce prompt can never wait for an answer.
+      - run: pnpm package < /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitlab-pipelines-multi-${{ github.sha }}
+          path: gitlab-pipelines-multi-*.vsix
+          if-no-files-found: error
+          retention-days: 30
+
+  # semantic-release on every push to main, after the checks pass. A fix or feat since the last vX.Y.Z tag makes
+  # a release: CHANGELOG entry, version, "chore(release): X.Y.Z [skip ci]" commit, tag and GitHub Release with the
+  # .vsix. Other commit types end the job with "no relevant changes".
+  # It uses the built-in GITHUB_TOKEN, so the push needs no stored secret. main must therefore accept pushes from
+  # GitHub Actions (no branch protection or ruleset that blocks them). A push made with GITHUB_TOKEN starts no new
+  # workflow run, and "[skip ci]" in the message says the same thing.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [typecheck, lint, test, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the release commit, the tag and the GitHub Release
+    # Never two releases at once, and never cancel one that has started. A release waiting behind it is replaced
+    # by the newest one, which sees every commit.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      TZ: Asia/Bangkok # CHANGELOG dates are local dates (release.config.mjs)
+      GIT_AUTHOR_NAME: DABz
+      GIT_AUTHOR_EMAIL: 3079508+danglebz@users.noreply.github.com
+      GIT_COMMITTER_NAME: DABz
+      GIT_COMMITTER_EMAIL: 3079508+danglebz@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # semantic-release needs every tag and commit
+          persist-credentials: false # semantic-release pushes with GITHUB_TOKEN itself
+      - uses: ./.github/actions/setup
+      - run: pnpm exec semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

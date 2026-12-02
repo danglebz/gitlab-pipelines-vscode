@@ -1,0 +1,24 @@
+# Steps every CI job shares: pnpm, Node, the pnpm store cache and the installed dependencies.
+# The job runs actions/checkout first. Versions come from the repository, not from this file:
+# pnpm from "packageManager" in package.json, Node from .nvmrc.
+#
+# The pnpm store stays outside the workspace (pnpm's default). vsce lists every file in the project
+# folder, and a store inside it would push `vsce ls` past the 60 s limit in test/package.acceptance.test.ts.
+name: Set up the project
+description: Install pnpm and Node, restore the pnpm store cache and run pnpm install --frozen-lockfile.
+
+runs:
+  using: composite
+  steps:
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Install Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
