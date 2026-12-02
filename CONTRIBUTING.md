@@ -71,7 +71,12 @@ Pull `main` after a release before you start the next branch. To install a relea
 
 ## CI
 
-GitHub Actions runs one workflow, `.github/workflows/ci.yml`. The steps every job shares (pnpm, Node from `.nvmrc`, the dependency install) are in `.github/actions/setup/`.
+GitHub Actions runs three workflows. `.github/workflows/ci.yml` builds, tests and releases; the steps its jobs share (pnpm, Node from `.nvmrc`, the dependency install) are in `.github/actions/setup/`. Two more look for security problems, and put what they find under Security → Code scanning:
+
+- `codeql.yml` runs CodeQL on the TypeScript sources and on the workflows, on every pull request, on pushes to `main` and weekly. A pull request shows new alerts on its diff.
+- `scorecard.yml` runs OpenSSF Scorecard on pushes to `main`, weekly and when branch protection changes. It publishes the score that the front page's badge shows, so the job must follow Scorecard's [workflow restrictions](https://github.com/ossf/scorecard-action#workflow-restrictions): no `run` steps and no other actions in it.
+
+The jobs of `ci.yml`:
 
 - `typecheck`, `lint` and `test` run on every push to a branch and on every pull request.
 - `commitlint` runs on pull requests only and checks every commit of the pull request.
