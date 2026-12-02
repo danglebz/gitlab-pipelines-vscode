@@ -142,7 +142,7 @@ test('a body that stalls after the headers is kind network, not unreadable', asy
 });
 
 // ---------------------------------------------------------------------------------------------
-// GitLabClient.getMergeRequest (spec §7.2: projects/<p>/merge_requests/<iid>?render_html=true)
+// GitLabClient.getMergeRequest (spec §7.2: projects/<p>/merge_requests/<iid>?render_html=true&with_merge_status_recheck=true)
 // ---------------------------------------------------------------------------------------------
 
 const JANE = { id: 11, username: 'jane', name: 'Jane Doe', web_url: 'https://gitlab.example.com/jane' };
@@ -170,14 +170,29 @@ const describeRequests = (fake: FakeGitLab): string[] =>
     return `${r.method} ${r.path}${query.length ? `?${new URLSearchParams(query).toString()}` : ''}`;
   });
 
-test('getMergeRequest asks for render_html with a numeric project id, as one GET with the token', async () => {
+test('getMergeRequest asks for render_html and a merge status recheck with a numeric project id, as one GET with the token', async () => {
   await withFake(async (fake) => {
     fake.route('GET', `${fake.apiPath}/projects/42/merge_requests/510`, { json: mrBody({ title_html: 'Fix <em>retry</em>' }) });
     const got = await clientFor(fake).getMergeRequest(42, 510);
     assert.equal(got.iid, 510);
     assert.equal(got.title_html, 'Fix <em>retry</em>');
-    assert.deepEqual(describeRequests(fake), ['GET /api/v4/projects/42/merge_requests/510?render_html=true']);
+    assert.deepEqual(describeRequests(fake), ['GET /api/v4/projects/42/merge_requests/510?render_html=true&with_merge_status_recheck=true']);
     assert.equal(fake.requests[0].headers['private-token'], TOKEN);
+  });
+});
+
+test('getMergeRequest sends exactly two query parameters, both the string true, and no body (F37: unchecked must not stick)', async () => {
+  await withFake(async (fake) => {
+    fake.route('GET', `${fake.apiPath}/projects/42/merge_requests/510`, { json: mrBody({ detailed_merge_status: 'mergeable' }) });
+    const got = await clientFor(fake).getMergeRequest(42, 510);
+    assert.equal(got.detailed_merge_status, 'mergeable');
+    assert.equal(fake.requests.length, 1);
+    assert.equal(fake.requests[0].method, 'GET');
+    const query = [...fake.requests[0].query].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    assert.deepEqual(query, [
+      ['render_html', 'true'],
+      ['with_merge_status_recheck', 'true'],
+    ]);
   });
 });
 
@@ -203,7 +218,7 @@ test('getMergeRequest on a sub-path install keeps the base path before /api/v4',
     async (fake) => {
       fake.route('GET', /.*/, { json: mrBody() });
       await clientFor(fake).getMergeRequest('acme/api', 7);
-      assert.deepEqual(describeRequests(fake), ['GET /gitlab/api/v4/projects/acme%2Fapi/merge_requests/7?render_html=true']);
+      assert.deepEqual(describeRequests(fake), ['GET /gitlab/api/v4/projects/acme%2Fapi/merge_requests/7?render_html=true&with_merge_status_recheck=true']);
     },
     { basePath: '/gitlab' },
   );
@@ -1827,7 +1842,7 @@ test('loadMergeRequestDetail sends the merge request first, then commits, approv
     serveRest(fake, 'acme%2Fsub%2Fapi');
     await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
     const requests = describeRequests(fake);
-    assert.equal(requests[0], 'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true');
+    assert.equal(requests[0], 'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true&with_merge_status_recheck=true');
     assert.deepEqual(
       [...requests.slice(1)].sort(),
       [

@@ -168,18 +168,26 @@ const textOf = (html: string): string => decode(html.replace(BLOCK, ' ').replace
 interface Control {
   tag: string;
   attrs: Record<string, string>;
+  /** The visible text. Empty for an icon button. */
   text: string;
+  /** The accessible name: `aria-label` when there is one, else the visible text. */
+  name: string;
 }
 
 const attrsOf = (source: string): Record<string, string> =>
   Object.fromEntries([...source.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*"([^"]*)")?/g)].map((m) => [m[1], decode(m[2] ?? '')]));
 
 const controlsOf = (html: string): Control[] =>
-  [...html.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)].map((m) => ({ tag: m[1], attrs: attrsOf(m[2]), text: textOf(m[3]) }));
+  [...html.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)].map((m) => {
+    const attrs = attrsOf(m[2]);
+    const text = textOf(m[3]);
+    return { tag: m[1], attrs, text, name: attrs['aria-label'] ?? text };
+  });
 
-function control(html: string, text: string): Control {
-  const found = controlsOf(html).find((c) => c.text === text);
-  assert.ok(found, `no <a> or <button> reading "${text}" in: ${textOf(html)}`);
+/** The control with this accessible name: the text of a text button, the `aria-label` of an icon button. */
+function control(html: string, name: string): Control {
+  const found = controlsOf(html).find((c) => c.name === name);
+  assert.ok(found, `no <a> or <button> named "${name}" in: ${textOf(html)}`);
   return found;
 }
 
@@ -503,7 +511,7 @@ test('renderSections: hostile account label, project, author and branch names ar
   assert.ok(textOf(s.header).includes(evil), 'the text is still there, as text');
 });
 
-test('renderSections: the toolbar shows the last-updated time and the buttons Refresh and Open in GitLab', () => {
+test('renderSections: the header still shows the last-updated time, and the buttons Refresh and Open in GitLab by their accessible names', () => {
   const s = renderSections(state());
   assert.match(textOf(s.header), /Last updated \d{2}:\d{2}:\d{2}/);
   assert.ok(textOf(s.header).includes(`Last updated ${new Date(NOW - 5_000).toLocaleTimeString('en-GB')}`));
@@ -528,7 +536,7 @@ test('renderSections: Open in GitLab goes through safeHref, so a hostile web_url
 
 test('renderSections (F2): every control in the header and the banner has a data-action the page script finds it by, Open in GitLab included', () => {
   const s = renderSections(loaded({ error: { kind: 'auth', message: 'x' } }));
-  assert.deepEqual(controlsOf(s.header).map((c) => [c.text, c.attrs['data-action']]), [['Refresh', 'refresh'], ['Open in GitLab', 'openInGitLab']]);
+  assert.deepEqual(controlsOf(s.header).map((c) => [c.name, c.attrs['data-action']]), [['Refresh', 'refresh'], ['Open in GitLab', 'openInGitLab']]);
   assert.deepEqual(controlsOf(s.banner).map((c) => [c.text, c.attrs['data-action']]), [['Update Token', 'updateToken'], ['Refresh', 'refresh']]);
   assert.equal(control(renderSections(loaded({}, { web_url: 'javascript:x' })).header, 'Open in GitLab').attrs['data-action'], 'openInGitLab', 'the disabled placeholder too');
   assert.equal(control(renderSections(loading()).header, 'Open in GitLab').attrs['data-action'], 'openInGitLab');
@@ -549,14 +557,205 @@ test('renderSections (F2, F3): main is one wrapper holding only sections, aside 
   assert.match(panel.main, /^<div class="stack"><section\b[^>]*data-section="error"[\s\S]*<\/section><\/div>$/, 'the panel is a section in the same wrapper');
 });
 
-test('renderSections: while refreshing the label reads "Refreshing…" and the button is aria-disabled, with the content kept', () => {
+test('renderSections: while refreshing the Refresh icon is named "Refreshing…" and is aria-disabled, with the content kept', () => {
   const s = renderSections(state({ refreshing: true }));
   const refreshing = control(s.header, 'Refreshing…');
   assert.equal(refreshing.tag, 'button');
   assert.equal(refreshing.attrs['aria-disabled'], 'true');
   assert.equal(refreshing.attrs['data-action'], 'refresh');
-  assert.ok(!controlsOf(s.header).some((c) => c.text === 'Refresh'));
+  assert.equal(refreshing.attrs.title, 'Refreshing…');
+  assert.ok(!controlsOf(s.header).some((c) => c.name === 'Refresh'));
   assert.ok(textOf(s.header).includes('!510 Fix retry button state'), 'the header stays');
+});
+
+// ---------------------------------------------------------------------------------------------
+// renderSections: the icon toolbar and the last-updated time (user request 2026-12-02; spec §9.3 "Toolbar", DESIGN.md)
+// ---------------------------------------------------------------------------------------------
+
+/** Where `needle` starts in `html`; fails the test when it is not there. */
+function at(html: string, needle: string): number {
+  const index = html.indexOf(needle);
+  assert.ok(index >= 0, `${needle} is not in: ${html.slice(0, 300)}`);
+  return index;
+}
+
+/** The first row of the header: the overline and the toolbar. DOM order is topline, h1, metarow. */
+const toplineOf = (header: string): string => header.slice(at(header, '<div class="topline">'), at(header, '<h1'));
+/** The meta row: the meta line and the time of the last update. */
+const metarowOf = (header: string): string => header.slice(at(header, '<div class="metarow">'));
+const svgsOf = (html: string): string[] => html.match(/<svg\b[\s\S]*?<\/svg>/g) ?? [];
+
+test('renderSections (toolbar): Refresh and Open in GitLab are the right end of the first row, after the overline, and not in the meta row', () => {
+  const s = renderSections(loaded({}));
+  const top = toplineOf(s.header);
+  assert.match(s.header, /^<div class="topline"><p class="overline">[^<]*<\/p><div class="toolbar">(?:(?!<div)[\s\S])*<\/div><\/div><h1\b/, 'one row: the overline, then the toolbar inside the same row, then the title');
+  assert.ok(at(top, '<p class="overline">') < at(top, '<div class="toolbar">'), 'the toolbar follows the overline in the same row');
+  assert.equal(textOf(top), 'Acme GitLab · acme/sub/api', 'the row reads the overline and nothing else: the controls are icons');
+  assert.deepEqual(controlsOf(top).map((c) => [c.tag, c.name, c.attrs['data-action']]), [['button', 'Refresh', 'refresh'], ['a', 'Open in GitLab', 'openInGitLab']]);
+  const toolbar = top.slice(at(top, '<div class="toolbar">'));
+  assert.deepEqual(controlsOf(toolbar).map((c) => c.name), ['Refresh', 'Open in GitLab'], 'both controls are inside the toolbar, which is the last thing in the row');
+  assert.deepEqual(controlsOf(metarowOf(s.header)), [], 'no control in the meta row');
+  assert.ok(!/Last updated/.test(top), 'the time is not in the first row');
+  assert.ok(at(s.header, '<div class="topline">') < at(s.header, '<h1') && at(s.header, '<h1') < at(s.header, '<div class="metarow">'), 'DOM (and tab) order: first row, title, meta row');
+});
+
+test('renderSections (toolbar): "Last updated HH:MM:SS" is the last item of the meta row, after the pill, author and branches', () => {
+  const clock = new Date(NOW - 5_000).toLocaleTimeString('en-GB');
+  const row = metarowOf(renderSections(state()).header);
+  assert.match(textOf(row), /^open By @jane · 2h ago · feature\/retry-fix\s*→\s*(?:into\s*)?main Last updated \d{2}:\d{2}:\d{2}$/, textOf(row));
+  assert.ok(textOf(row).endsWith(`Last updated ${clock}`));
+  assert.ok(at(row, '<p class="meta">') < at(row, 'class="updated"'), 'the time follows the meta line');
+  assert.match(row, /<span class="updated">Last updated \d{2}:\d{2}:\d{2}<\/span><\/div>$/, 'and ends the row');
+  // The time of the last load, not the time the data was fetched; the merged and closed suffixes stay in the meta line.
+  const merged = metarowOf(renderSections(state({ detail: detail({ state: 'merged', merged_at: '2026-12-02T09:00:00Z' }), lastUpdated: NOW - 60_000 })).header);
+  assert.ok(textOf(merged).endsWith(`· merged 3h ago Last updated ${new Date(NOW - 60_000).toLocaleTimeString('en-GB')}`), textOf(merged));
+  assert.equal(metaOf(renderSections(state()).header).includes('Last updated'), false, 'the meta line itself keeps its text');
+  assert.equal(renderSections(loading()).header.includes('Last updated'), false, 'nothing is loaded, so there is no time');
+});
+
+test('renderSections (toolbar): each button is an icon: aria-label and title are the name, no visible text, one inline svg that is decoration', () => {
+  const s = renderSections(state());
+  for (const [name, tag] of [['Refresh', 'button'], ['Open in GitLab', 'a']] as const) {
+    const c = control(s.header, name);
+    assert.equal(c.tag, tag, name);
+    assert.equal(c.attrs['aria-label'], name, `${name}: aria-label`);
+    assert.equal(c.attrs.title, name, `${name}: title`);
+    assert.equal(c.text, '', `${name}: an icon button has no visible text`);
+    assert.match(c.attrs.class, /(?:^|\s)icon-btn(?:\s|$)/, name);
+    assert.ok(!/(?:^|\s)btn(?:\s|$)/.test(c.attrs.class), `${name}: not a text button`);
+  }
+  const icons = svgsOf(toplineOf(s.header));
+  assert.equal(icons.length, 2, 'one svg per button');
+  assert.notEqual(icons[0], icons[1], 'two different drawings');
+  for (const icon of icons) {
+    assert.match(icon, /^<svg\b[^>]*\baria-hidden="true"/, 'decoration: the name is on the control');
+    assert.match(icon, /\bfocusable="false"/);
+    assert.match(icon, /\bviewBox="0 0 16 16"/);
+    assert.match(icon, /\bstroke="currentColor"/, 'drawn with currentColor, so the theme colours it');
+    const paint = [...icon.matchAll(/\b(?:fill|stroke)="([^"]*)"/g)].map((m) => m[1]);
+    assert.ok(paint.length > 0 && paint.every((v) => v === 'none' || v === 'currentColor'), `no colour of its own: ${paint.join(', ')}`);
+    assert.ok(!/\bstyle\s*=|<style|<title|<desc|<text|<image|<use|<foreignObject|<script|\bhref\s*=|\bon[a-z]+\s*=|url\s*\(|https?:/i.test(icon), 'no style attribute (the CSP has no inline styles), no title, no reference, no handler');
+  }
+  const open = control(s.header, 'Open in GitLab');
+  assert.equal(open.attrs.href, MR_WEB_URL, 'the link is built with accountHref, as before');
+  assert.deepEqual(hrefsOf(toplineOf(s.header)), [MR_WEB_URL], 'the only href in the row');
+});
+
+test('renderSections (toolbar): the icons are fixed markup: hostile data changes nothing in them, and the page gets no other svg', () => {
+  const plain = svgsOf(renderSections(state()).header);
+  const evil = '"><svg onload=alert(1)><path d="M0 0"/></svg>';
+  const st = loaded({ accountLabel: evil }, { title: evil, source_branch: evil, description_html: `<p>x</p>${evil}`, description: evil, labels: [evil] }, { projectPath: `acme/${evil}` });
+  const page = allOf(renderSections(st));
+  assert.deepEqual(svgsOf(page), plain, 'exactly the two header icons');
+  assert.ok(!/<svg\b[^>]*onload/i.test(page));
+  const panel = allOf(renderSections(loading({ error: { kind: 'notFound', message: evil }, webUrl: MR_WEB_URL })));
+  assert.deepEqual(svgsOf(panel), [], 'the panel and its text buttons have no icon, and the failed first load has no toolbar');
+});
+
+test('renderSections (toolbar): busy marks only the Refresh icon (aria-disabled, "Refreshing…", a spin marker); idle and the disabled placeholder do not spin', () => {
+  const idle = renderSections(state()).header;
+  const busy = renderSections(state({ refreshing: true })).header;
+  const refreshing = control(busy, 'Refreshing…');
+  assert.equal(refreshing.attrs['aria-label'], 'Refreshing…');
+  assert.equal(refreshing.attrs.title, 'Refreshing…');
+  assert.equal(refreshing.attrs['aria-disabled'], 'true');
+  assert.equal(refreshing.attrs['data-action'], 'refresh', 'the focus key survives, so focus stays on the button when the header is rebuilt');
+  assert.match(refreshing.attrs.class, /(?:^|\s)is-busy(?:\s|$)/, 'the marker the CSS spins');
+  const open = control(busy, 'Open in GitLab');
+  assert.equal(open.attrs['aria-disabled'], undefined, 'Open in GitLab stays usable while refreshing');
+  assert.equal(open.attrs.href, MR_WEB_URL);
+  assert.ok(!/is-busy/.test(open.attrs.class));
+  assert.equal(svgsOf(busy).length, 2, 'the icon stays the same drawing');
+  const idleRefresh = control(idle, 'Refresh');
+  assert.ok(!/is-busy/.test(idleRefresh.attrs.class) && idleRefresh.attrs['aria-disabled'] === undefined);
+  // Refreshing changes only the Refresh button in the header.
+  const withoutRefresh = (header: string): string => header.replace(/<button\b[^>]*data-action="refresh"[\s\S]*?<\/button>/, '');
+  assert.equal(withoutRefresh(busy), withoutRefresh(idle));
+  assert.notEqual(busy, idle);
+  // Before the first load both icons are disabled, and nothing spins: there is no refresh to wait for yet.
+  for (const refreshingNow of [false, true]) {
+    const header = renderSections(loading({ refreshing: refreshingNow })).header;
+    const placeholder = control(header, 'Refresh');
+    assert.equal(placeholder.attrs['aria-disabled'], 'true');
+    assert.ok(!/is-busy/.test(placeholder.attrs.class), 'the placeholder does not spin');
+    const link = control(header, 'Open in GitLab');
+    assert.equal(link.attrs['aria-disabled'], 'true');
+    assert.equal(link.attrs.role, 'link');
+    assert.equal(link.attrs.href, undefined);
+    assert.equal(link.attrs.title, 'Open in GitLab');
+    assert.deepEqual(controlsOf(toplineOf(header)).map((c) => c.name), ['Refresh', 'Open in GitLab'], 'in the first row too');
+    assert.ok(!header.includes('class="metarow"'), 'there is no meta row before the load');
+  }
+});
+
+test('renderSections (toolbar): the banner and the error panel keep their text buttons, with the visible words Refresh, Update Token and Open in GitLab', () => {
+  const withBanner = renderSections(loaded({ error: { kind: 'auth', message: 'Token is invalid or expired (HTTP 401)' } }));
+  const panel = renderSections(loading({ webUrl: MR_WEB_URL, error: { kind: 'notFound', message: 'Not found (HTTP 404)' } }));
+  for (const [where, html, names] of [['banner', withBanner.banner, ['Update Token', 'Refresh']], ['panel', panel.main, ['Refresh', 'Open in GitLab']]] as const) {
+    assert.deepEqual(controlsOf(html).map((c) => c.text), names, `${where}: the words are visible`);
+    for (const c of controlsOf(html)) {
+      assert.match(c.attrs.class, /(?:^|\s)btn(?:\s|$)/, `${where}: ${c.name} is a text button`);
+      assert.equal(c.attrs['aria-label'], undefined, `${where}: ${c.name} needs no extra label`);
+    }
+    assert.deepEqual(svgsOf(html), [], where);
+  }
+  assert.equal(control(panel.main, 'Refresh').attrs['data-action'], 'refresh');
+  assert.equal(control(panel.main, 'Open in GitLab').attrs['data-action'], 'openInGitLab');
+  assert.equal(control(panel.main, 'Open in GitLab').attrs.href, MR_WEB_URL);
+  assert.equal(control(withBanner.banner, 'Refresh').attrs['data-action'], 'refresh');
+});
+
+/** The body of the rule whose selector is exactly `selector`, from the page style sheet. */
+function ruleBody(style: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const found = new RegExp(`(?:^|[};\\s])${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(style);
+  assert.ok(found, `no CSS rule for ${selector}`);
+  return found[1];
+}
+
+test('renderShell (toolbar): an icon button is a 28 px target in theme colours, keeps the focus outline, and its link does not take the link colour on hover', () => {
+  const { style } = shellParts('n0nce');
+  const base = ruleBody(style, '.icon-btn');
+  assert.match(base, /min-height:\s*28px/);
+  assert.match(base, /min-width:\s*28px/);
+  assert.match(base, /color:\s*var\(--vscode-icon-foreground/, 'the icon colour of the theme');
+  assert.ok(!/outline\s*:\s*(?:none|0)/.test(base), 'the focus outline of :focus-visible is not removed');
+  assert.match(style, /(?:^|\n):focus-visible\s*\{[^}]*outline:\s*1px solid var\(--vscode-focusBorder\)/, 'the shared 1 px focusBorder outline');
+  assert.match(ruleBody(style, '.icon-btn:hover'), /background:\s*var\(--vscode-toolbar-hoverBackground\)/);
+  assert.match(ruleBody(style, '.icon-btn svg'), /width:\s*16px[^}]*height:\s*16px|height:\s*16px[^}]*width:\s*16px/);
+  const linkRule = style.search(/a\.icon-btn,\s*a\.icon-btn:hover\s*\{[^}]*color:\s*var\(--vscode-icon-foreground/);
+  assert.ok(linkRule >= 0, 'a.icon-btn:hover keeps the icon colour (a:hover would repaint it with the link colour)');
+  assert.ok(ruleBody(style, '.icon-btn[aria-disabled="true"]').includes('opacity'), 'a disabled icon reads as disabled');
+  assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|url\s*\(/i.test(ruleBody(style, '.icon-btn') + ruleBody(style, '.icon-btn:hover')), 'no colour and no URL of its own');
+});
+
+test('renderShell (toolbar): the refresh icon spins only where prefers-reduced-motion is no-preference', () => {
+  const { style } = shellParts('n0nce');
+  const block = /@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{([\s\S]*?\})\s*\}/.exec(style);
+  assert.ok(block, 'a no-preference block');
+  assert.match(block[1], /\.icon-btn\.is-busy\s+svg\s*\{[^}]*animation:\s*[\w-]+\s+[^;}]*infinite/, 'the spin of a busy icon is inside it');
+  assert.match(style, /@keyframes\s+[\w-]+\s*\{[^}]*rotate\(360deg\)/);
+  const outside = style.replace(block[0], '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes\s+[\w-]+\s*\{[^}]*\}\s*\}/g, '');
+  assert.ok(!/animation|transition/.test(outside), 'no animation or transition anywhere else, so reduced motion gets none');
+});
+
+test('renderShell (toolbar): the first row and the meta row wrap at 320 px with the buttons and the time kept at the right, and long text breaks inside its box', () => {
+  const { style } = shellParts('n0nce');
+  const topline = ruleBody(style, '.topline');
+  assert.match(topline, /display:\s*flex/);
+  assert.match(topline, /flex-wrap:\s*wrap/, 'the row wraps instead of scrolling sideways');
+  assert.match(ruleBody(style, '.overline'), /overflow-wrap:\s*anywhere/, 'a long project path breaks (F34)');
+  assert.match(ruleBody(style, '.overline'), /min-width:\s*0/, 'and may shrink beside the buttons');
+  const toolbar = ruleBody(style, '.toolbar');
+  assert.match(toolbar, /display:\s*flex/);
+  assert.match(toolbar, /margin-left:\s*auto/, 'the buttons sit at the right end, also when the row wraps');
+  const metarow = ruleBody(style, '.metarow');
+  assert.match(metarow, /display:\s*flex/);
+  assert.match(metarow, /flex-wrap:\s*wrap/);
+  assert.match(ruleBody(style, '.updated'), /margin-left:\s*auto/, 'the time sits at the right end of the meta row');
+  assert.match(ruleBody(style, '.meta'), /min-width:\s*0/, 'the meta line shrinks and its long branch names break');
+  assert.ok(!/white-space:\s*nowrap/.test(topline + metarow + ruleBody(style, '.updated') + ruleBody(style, '.overline')), 'nothing in the two rows refuses to wrap');
+  assert.ok(!/\.titlebar/.test(style), 'the old title bar (title beside the toolbar) is gone');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1565,8 +1764,11 @@ test('RF-2: hostile titles, labels, branches, users, stages, jobs, commits, mile
   const html = allOf(s);
   const page = html.replace(/<style[\s\S]*?<\/style>/g, '');
   assertWellFormed(page, 'page');
-  for (const tag of pageTagsOf(page)) {
-    assert.ok(!['script', 'img', 'iframe', 'form', 'input', 'svg', 'object', 'embed', 'textarea', 'video', 'audio', 'marquee', 'x-injected', 'base', 'meta', 'link', 'style'].includes(tag.name), `<${tag.name}> came from the data`);
+  // The two header icons are the only svg the page has (fixed markup, checked in the toolbar tests); nothing else in it may come from the data.
+  const withoutIcons = page.replace(/<svg\b[\s\S]*?<\/svg>/g, '');
+  assert.equal(svgsOf(page).length, 2, 'the two toolbar icons');
+  for (const tag of pageTagsOf(withoutIcons)) {
+    assert.ok(!['script', 'img', 'iframe', 'form', 'input', 'svg', 'path', 'object', 'embed', 'textarea', 'video', 'audio', 'marquee', 'x-injected', 'base', 'meta', 'link', 'style'].includes(tag.name), `<${tag.name}> came from the data`);
     for (const attr of tag.attrs) {
       assert.ok(!attr.name.startsWith('on') && !['autofocus', 'srcdoc', 'formaction'].includes(attr.name), `${attr.name} on <${tag.name}> came from the data`);
       assert.ok(attr.quoted, `${attr.name} on <${tag.name}> is not double-quoted`);

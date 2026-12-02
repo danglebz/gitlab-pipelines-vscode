@@ -34,6 +34,11 @@
 //               keep the gateway message), F25 (a GET follows exactly 301, 302, 303, 307, 308; a 3xx with no Location is an HTTP error),
 //               F27 (loader drops non-object entries; labels keep strings), F29 (accountHref and every page link built from GitLab data),
 //               F30 (mailto with %0D / %0A), the README migration note and a guard against the old ID in the manifest and the sources
+//   qa-9  DONE  round 8 (ADR 0008, spec §7.2): getMergeRequest sends render_html=true&with_merge_status_recheck=true (AC-6 exact queries, the
+//               RF-1 request and the smoke detail); AC-13 file list gains LICENSE.md
+//   qa-10 DONE  round 9 (spec §9.3 Toolbar, §9.7 Tab order, DESIGN.md "Icon button"): the header's Refresh and Open in GitLab are icon
+//               buttons found by accessible name (aria-label and title), in the overline row before the h1, "Last updated" at the end
+//               of the meta row, 28 px targets, the spin only without reduced motion; the two fixed icons are the only svg on a page
 // Nothing is skipped any more.
 //
 // The modules under test are imported for real, and every type comes from them (`typeof import('../src/x.ts')`), so the
@@ -400,6 +405,8 @@ interface Control {
   tag: string;
   attrs: Record<string, string | undefined>;
   text: string;
+  /** The markup between its open and close tags. */
+  inner: string;
 }
 
 /** Every <a> and <button> with its attributes and visible text. */
@@ -408,6 +415,7 @@ function controlsOf(html: string): Control[] {
     tag: m[1].toLowerCase(),
     attrs: Object.fromEntries(attrsOf(m[2]).map((a) => [a.name, a.value ?? ''])),
     text: textOf(m[3]),
+    inner: m[3],
   }));
 }
 
@@ -415,6 +423,33 @@ function controlWithText(html: string, text: string): Control {
   const found = controlsOf(html).find((c) => c.text === text);
   assert.ok(found, `no <a> or <button> reading "${text}" in: ${textOf(html).slice(0, 300)}`);
   return found;
+}
+
+/** The accessible name of a control: its `aria-label` when it has a non-empty one, else its visible text. The toolbar icons (§9.3) are named this way. */
+function nameOf(c: Control): string {
+  const label = decodeEntities(c.attrs['aria-label'] ?? '').trim();
+  return label === '' ? c.text : label;
+}
+
+function controlNamed(html: string, name: string): Control {
+  const found = controlsOf(html).find((c) => nameOf(c) === name);
+  assert.ok(found, `no <a> or <button> named "${name}"; the controls are named: ${controlsOf(html).map(nameOf).join(' | ')}`);
+  return found;
+}
+
+/** The markup inside the first element whose class list has `cls`, up to its own close tag (nested elements of the same name are counted). */
+function innerOfClass(html: string, cls: string): string {
+  const open = [...html.matchAll(TAG_RE)].find((m) => (attrsOf(m[2] ?? '').find((a) => a.name === 'class')?.value ?? '').split(/\s+/).includes(cls));
+  assert.ok(open?.index !== undefined, `no element with class "${cls}" in: ${html.slice(0, 300)}`);
+  const start = open.index + open[0].length;
+  const same = new RegExp(`<(/?)${open[1]}\\b[^>]*>`, 'gi');
+  same.lastIndex = start;
+  let depth = 1;
+  for (let m = same.exec(html); m; m = same.exec(html)) {
+    depth += m[1] === '/' ? -1 : 1;
+    if (depth === 0) return html.slice(start, m.index);
+  }
+  assert.fail(`<${open[1]} class="${cls}"> is never closed`);
 }
 
 /** The HTML of one `<h2>` section: from its heading up to the next `<h2>`. */
@@ -468,6 +503,47 @@ function assertInertHtml(html: string, label: string, forbiddenTags: readonly st
     }
   }
   for (const href of hrefsOf(html)) assert.match(href, ALLOWED_HREF, `${label}: href "${href}" is not http(s), a query-less mailto or a #fragment`);
+}
+
+const SVG_RE = /<svg\b[^>]*>[\s\S]*?<\/svg>/gi;
+/** What a drawn icon may be made of: shapes only. Nothing that links (`a`, `use`), loads (`image`), embeds (`foreignObject`), runs, styles or names. */
+const ICON_TAGS = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect']);
+const ICON_COLOUR_ATTRS = ['fill', 'stroke', 'color', 'stop-color', 'flood-color', 'lighting-color'];
+
+/**
+ * §9.3 Toolbar and DESIGN.md "Icon button in the merge request overview": Refresh and Open in GitLab are icon buttons in the header, one
+ * inline svg each. Those two are the only svg the page may hold: never one in the banner, main or aside (where the description is), never
+ * one outside those two controls, each a fixed drawing (shapes in `currentColor`, nothing that links, loads, runs or styles, no
+ * hard-coded colour), and the same markup whatever the data. Checks all that and returns the page with the two drawings cut out, so the
+ * caller keeps `svg` forbidden in what is left. `icons` is how many were cut: 2 with the toolbar, 0 when the header has none.
+ */
+async function cutToolbarIcons(s: Sections, label: string): Promise<{ rest: string; icons: number }> {
+  for (const part of ['banner', 'main', 'aside'] as const) assert.equal(countOf(s[part].toLowerCase(), '<svg'), 0, `${label}: an <svg> in the ${part}`);
+  const icons = [...s.header.matchAll(SVG_RE)].map((m) => m[0]);
+  assert.equal(icons.length, countOf(s.header.toLowerCase(), '<svg'), `${label}: an <svg> in the header that the toolbar does not close`);
+
+  const holders = controlsOf(s.header).filter((c) => /<svg\b/i.test(c.inner));
+  assert.equal(holders.reduce((n, c) => n + countOf(c.inner.toLowerCase(), '<svg'), 0), icons.length, `${label}: an <svg> in the header outside the toolbar's controls`);
+  if (icons.length === 0) return { rest: allHtml(s), icons: 0 };
+  assert.deepEqual(holders.map(nameOf).map((n) => (n === 'Refreshing…' ? 'Refresh' : n)), ['Refresh', 'Open in GitLab'], `${label}: the svg are the icons of Refresh and Open in GitLab, one each`);
+
+  // The same two drawings as on a clean page: GitLab data, the account label or an error changes nothing in them.
+  const clean = controlsOf((await render()).header).filter((c) => /<svg\b/i.test(c.inner)).map((c) => c.inner.trim());
+  for (const [i, holder] of holders.entries()) {
+    assert.equal(holder.inner.trim(), clean[i], `${label}: the ${nameOf(holder)} icon is fixed markup and holds nothing else`);
+  }
+  for (const icon of icons) {
+    assertInertHtml(icon, `${label}: toolbar icon`, []);
+    for (const tag of tagsOf(icon)) {
+      assert.ok(ICON_TAGS.has(tag.name), `${label}: <${tag.name}> in a toolbar icon`);
+      for (const attr of tag.attrs) {
+        assert.ok(!/^(?:style|href|xlink:href|src)$/.test(attr.name), `${label}: ${attr.name} on <${tag.name}> in a toolbar icon`);
+        assert.ok(!/url\s*\(|javascript:|data:/i.test(attr.value ?? ''), `${label}: ${attr.name}="${attr.value}" on <${tag.name}> in a toolbar icon`);
+        if (ICON_COLOUR_ATTRS.includes(attr.name)) assert.match(attr.value ?? '', /^(?:none|currentColor)$/i, `${label}: a hard-coded colour in a toolbar icon (${attr.name}="${attr.value}")`);
+      }
+    }
+  }
+  return { rest: allHtml({ ...s, header: s.header.replace(SVG_RE, '') }), icons: icons.length };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -748,7 +824,7 @@ test('AC-5: the manifest activates the extension on onUri and keeps onStartupFin
 // AC-6: loadMergeRequestDetail (S2)
 // ---------------------------------------------------------------------------------------------
 
-test('AC-6: getMergeRequest asks for render_html and encodes a project path as one segment', async () => {
+test('AC-6: getMergeRequest asks for render_html and a merge status recheck, and encodes a project path as one segment (§7.2, F37)', async () => {
   await withFake(async (fake) => {
     fake.route('GET', mrApiPath(fake, PROJECT_PATH_ENCODED), { json: mr() });
     fake.route('GET', mrApiPath(fake, '42'), { json: mr() });
@@ -759,8 +835,8 @@ test('AC-6: getMergeRequest asks for render_html and encodes a project path as o
     await client.getMergeRequest(42, 510);
 
     assert.deepEqual(describeRequests(fake), [
-      'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true',
-      'GET /api/v4/projects/42/merge_requests/510?render_html=true',
+      'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true&with_merge_status_recheck=true',
+      'GET /api/v4/projects/42/merge_requests/510?render_html=true&with_merge_status_recheck=true',
     ]);
     assert.ok(fake.requests.every((r) => r.headers['private-token'] === SENTINEL_TOKEN));
   });
@@ -827,7 +903,7 @@ test('AC-6: loadMergeRequestDetail sends exactly the requests of the spec and re
 
     // §7.2: the merge request first, then commits, approvals and the pipeline's jobs (in the pipeline's own project 99).
     const requests = describeRequests(fake);
-    assert.equal(requests[0], 'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true');
+    assert.equal(requests[0], 'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true&with_merge_status_recheck=true');
     assert.deepEqual(
       [...requests.slice(1)].sort(),
       [
@@ -1115,14 +1191,44 @@ test('AC-7: a title containing markup renders as text in the header', async () =
   assert.equal(tagsOf(s.header).filter((t) => t.name === 'b').length, 0);
 });
 
-test('AC-7: the toolbar shows the last-updated time and the buttons Refresh and Open in GitLab', async () => {
+test('AC-7: the toolbar: Refresh and Open in GitLab are icon buttons named by aria-label and title at the right end of the overline row, before the h1, and "Last updated HH:MM:SS" is at the right end of the meta row (§9.3, §9.7)', async () => {
   const s = await render();
-  assert.match(textOf(s.header), /Last updated \d{2}:\d{2}:\d{2}/);
-  const refresh = controlWithText(s.header, 'Refresh');
-  assert.equal(refresh.tag, 'button');
-  const open = controlWithText(s.header, 'Open in GitLab');
-  assert.equal(open.tag, 'a', 'a link out to GitLab is an <a>');
+  const updated = new Date(NOW - 5_000).toLocaleTimeString('en-GB'); // §9.3: toLocaleTimeString('en-GB') of the last load
+
+  // Found by accessible name. Each is an icon: aria-label and title are the name, no visible text, one inline svg.
+  const refresh = controlNamed(s.header, 'Refresh');
+  assert.equal(refresh.tag, 'button', 'an action inside VS Code is a <button> (§9.7)');
+  const open = controlNamed(s.header, 'Open in GitLab');
+  assert.equal(open.tag, 'a', 'a link out to GitLab is an <a>: Open in GitLab stays a link (§9.3, §9.7)');
   assert.equal(open.attrs.href, MR_WEB_URL);
+  for (const [name, c] of [['Refresh', refresh], ['Open in GitLab', open]] as const) {
+    assert.equal(decodeEntities(c.attrs['aria-label'] ?? ''), name, `${name}: aria-label`);
+    assert.equal(decodeEntities(c.attrs.title ?? ''), name, `${name}: title`);
+    assert.equal(c.text, '', `${name}: an icon button shows no text`);
+    assert.equal(countOf(c.inner.toLowerCase(), '<svg'), 1, `${name}: one inline svg`);
+    assert.equal(c.attrs['aria-disabled'], undefined, `${name}: enabled once the merge request has loaded`);
+  }
+
+  // The overline row: the overline, then the two buttons at its right end (nothing after them), Refresh first. No "Last updated" there.
+  const topline = innerOfClass(s.header, 'topline');
+  assert.deepEqual(controlsOf(topline).map(nameOf), ['Refresh', 'Open in GitLab'], 'the buttons are in the overline row, Refresh then Open in GitLab');
+  const firstControl = topline.search(/<(?:a|button)\b/i);
+  assert.equal(textOf(topline.slice(0, firstControl)), 'Acme GitLab · acme/sub/api', 'the overline comes before the buttons');
+  const lastClose = Math.max(topline.toLowerCase().lastIndexOf('</a>'), topline.toLowerCase().lastIndexOf('</button>'));
+  assert.match(topline.slice(lastClose), /^(?:\s*<\/[a-z]+\s*>)*\s*$/i, 'nothing follows the buttons in the overline row: they are its right end');
+  assert.ok(!textOf(topline).includes('Last updated'), 'the time is not in the overline row');
+
+  // §9.7 Tab order: the icons come before the <h1> in the DOM, so Shift+Tab from the focused h1 reaches them.
+  const h1At = s.header.search(/<h1\b/i);
+  assert.ok(h1At > 0, 'an <h1> in the header');
+  assert.deepEqual(controlsOf(s.header.slice(0, h1At)).map(nameOf), ['Refresh', 'Open in GitLab'], 'both icons are before the <h1>');
+
+  // The meta row: state pill, author and branches, then "Last updated HH:MM:SS" as its last item. No button there.
+  const metarow = innerOfClass(s.header, 'metarow');
+  assert.match(textOf(metarow), /^open\b.*By @jane · 2h ago · feature\/retry-fix\s*→\s*(?:into\s*)?main\b/, `the meta row holds the pill, author and branches: ${textOf(metarow)}`);
+  assert.ok(textOf(metarow).endsWith(`Last updated ${updated}`), `"Last updated ${updated}" is the right end of the meta row: ${textOf(metarow)}`);
+  assert.equal(controlsOf(metarow).length, 0, 'the buttons are not in the meta row');
+  assert.equal(countOf(textOf(s.header), 'Last updated'), 1, 'the time shows once');
 });
 
 test('AC-7: before the first load the page says "Loading merge request…", the buttons are aria-disabled and the title is !<iid>', async () => {
@@ -1131,8 +1237,9 @@ test('AC-7: before the first load the page says "Loading merge request…", the 
   assert.match(textOf(s.header), /!510/);
   assert.ok(textOf(s.main).includes('Loading merge request…'), textOf(s.main));
   assert.match(s.main, /role="status"/);
-  assert.equal(controlWithText(s.header, 'Refresh').attrs['aria-disabled'], 'true');
-  assert.equal(controlWithText(s.header, 'Open in GitLab').attrs['aria-disabled'], 'true');
+  // §9.3: the header's buttons are icons, found by their accessible names.
+  assert.equal(controlNamed(s.header, 'Refresh').attrs['aria-disabled'], 'true');
+  assert.equal(controlNamed(s.header, 'Open in GitLab').attrs['aria-disabled'], 'true');
 });
 
 test('AC-7: Sections.title is !<iid> <title> once the merge request has loaded', async () => {
@@ -1142,9 +1249,14 @@ test('AC-7: Sections.title is !<iid> <title> once the merge request has loaded',
 
 test('AC-7: while refreshing the content stays, Refresh reads "Refreshing…" and is aria-disabled, and the page is busy', async () => {
   const s = await render({ refreshing: true });
-  const refreshing = controlWithText(s.header, 'Refreshing…');
+  // §9.3: the icon's label becomes "Refreshing…" (aria-label, and title as its tooltip), the button is aria-disabled, and the icon stays.
+  const refreshing = controlNamed(s.header, 'Refreshing…');
+  assert.equal(refreshing.tag, 'button');
+  assert.equal(decodeEntities(refreshing.attrs.title ?? ''), 'Refreshing…', 'the tooltip reads "Refreshing…" too');
   assert.equal(refreshing.attrs['aria-disabled'], 'true');
-  assert.ok(!controlsOf(s.header).some((c) => c.text === 'Refresh'), 'the label changed');
+  assert.equal(countOf(refreshing.inner.toLowerCase(), '<svg'), 1, 'the Refresh icon is still there (it spins)');
+  assert.ok(!controlsOf(s.header).some((c) => nameOf(c) === 'Refresh'), 'the label changed');
+  assert.equal(controlNamed(s.header, 'Open in GitLab').attrs.href, MR_WEB_URL, 'Open in GitLab stays as it was');
   assert.ok(allHtml(s).includes('aria-busy="true"'));
   assert.ok(textOf(sectionOf(s.main, 'Merge status')).length > 0, 'sections still render');
   assert.ok(!allHtml(await render({ refreshing: false })).includes('aria-busy="true"'));
@@ -1599,7 +1711,7 @@ test('AC-7: the page is an HTML document with lang="en" and a title, and every b
   const buttons = [withBanner, panel].flatMap((s) => controlsOf(allHtml(s)).filter((c) => c.tag === 'button'));
   assert.ok(buttons.some((b) => b.text === 'Update Token') && buttons.some((b) => b.attrs['data-job'] !== undefined) && buttons.some((b) => b.text === 'Refresh'), 'the sample has Refresh, Update Token and a job');
   for (const b of buttons) {
-    assert.ok(classesOf(b.attrs).some((cls) => minHeight(cls) >= 28), `button "${b.text}" (class "${b.attrs.class ?? ''}") has no rule with min-height of 28px or more`);
+    assert.ok(classesOf(b.attrs).some((cls) => minHeight(cls) >= 28), `button "${nameOf(b)}" (class "${b.attrs.class ?? ''}") has no rule with min-height of 28px or more`);
   }
 
   const s = await render();
@@ -1608,6 +1720,62 @@ test('AC-7: the page is an HTML document with lang="en" and a title, and every b
   assert.ok(
     (attrValue(stage, 'class') ?? '').split(/\s+/).some((cls) => cls !== '' && minHeight(cls, 'summary') >= 28),
     'the summary of a stage has min-height 28px',
+  );
+
+  // §9.3 Toolbar: each icon, the Open in GitLab link included, is a 28 px target: a rule on the element itself (not a state or a child)
+  // gives it a height and a width (or min-) of 28 px or more.
+  const sizePx = (cls: string, dimension: 'height' | 'width'): number =>
+    Math.max(
+      0,
+      ...rules
+        .filter((r) => r.selectors.some((sel) => new RegExp(`^[a-z]*\\.${cls}$`).test(sel.split(/[\s>+~]+/).at(-1) ?? '')))
+        .flatMap((r) => [...r.body.matchAll(new RegExp(`(?:^|[\\s;])(?:min-)?${dimension}:\\s*(\\d+)px`, 'g'))].map((m) => Number(m[1]))),
+    );
+  for (const name of ['Refresh', 'Open in GitLab']) {
+    const icon = controlNamed(s.header, name);
+    assert.ok(
+      classesOf(icon.attrs).some((cls) => sizePx(cls, 'height') >= 28 && sizePx(cls, 'width') >= 28),
+      `the ${name} icon (class "${icon.attrs.class ?? ''}") has no rule making it at least 28 px tall and 28 px wide`,
+    );
+  }
+});
+
+test('AC-7: while refreshing the Refresh icon spins, and only where prefers-reduced-motion allows it (§9.3, DESIGN.md "Icon button")', async () => {
+  const { renderShell } = await loadMrPage();
+  const style = (/<style\b[^>]*>([\s\S]*?)<\/style>/i.exec(renderShell('n0nce'))?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Every rule with the @media condition it sits in ('' at the top level). @keyframes only describes a motion, so it is skipped.
+  const rules: Array<{ media: string; selectors: string[]; body: string }> = [];
+  for (const m of style.matchAll(/@media([^{]*)\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}|@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}|([^{}@]+)\{([^{}]*)\}/g)) {
+    if (m[1] !== undefined) {
+      for (const inner of m[2].matchAll(/([^{}]+)\{([^{}]*)\}/g)) rules.push({ media: m[1].trim(), selectors: inner[1].split(',').map((x) => x.trim()), body: inner[2] });
+    } else if (m[3] !== undefined) {
+      rules.push({ media: '', selectors: m[3].split(',').map((x) => x.trim()), body: m[4] });
+    }
+  }
+  const animated = rules.filter((r) => /(?:^|[\s;])animation(?:-name)?\s*:\s*(?!none\b)[^;\s]/.test(r.body));
+  assert.ok(animated.length > 0, 'something on the page animates: the busy Refresh icon spins');
+
+  // DESIGN.md: animation only when prefers-reduced-motion allows it. A rule may animate inside (prefers-reduced-motion: no-preference),
+  // or anywhere if every one of its selectors is switched off (animation: none) under (prefers-reduced-motion: reduce).
+  const switchedOff = (sel: string): boolean =>
+    rules.some((r) => /prefers-reduced-motion\s*:\s*reduce/.test(r.media) && r.selectors.includes(sel) && /(?:^|[\s;])animation(?:-name)?\s*:\s*none\b/.test(r.body));
+  for (const r of animated) {
+    assert.ok(
+      /prefers-reduced-motion\s*:\s*no-preference/.test(r.media) || r.selectors.every(switchedOff),
+      `"${r.selectors.join(', ')}"${r.media === '' ? '' : ` in @media ${r.media}`} animates under prefers-reduced-motion: reduce`,
+    );
+  }
+
+  // What spins is the busy Refresh: the animation is keyed to a class or attribute the Refresh icon has while refreshing and not when idle.
+  const idle = controlNamed((await render()).header, 'Refresh');
+  const busy = controlNamed((await render({ refreshing: true })).header, 'Refreshing…');
+  const classes = (c: Control): string[] => (c.attrs.class ?? '').split(/\s+/).filter(Boolean);
+  const busyClasses = classes(busy).filter((cls) => !classes(idle).includes(cls));
+  const busyAttrs = Object.keys(busy.attrs).filter((name) => !(name in idle.attrs));
+  const keyedToBusy = (sel: string): boolean => busyClasses.some((cls) => new RegExp(`\\.${cls}(?![\\w-])`).test(sel)) || busyAttrs.some((name) => sel.includes(`[${name}`));
+  assert.ok(
+    animated.some((r) => r.selectors.some(keyedToBusy)),
+    `no animation is keyed to what only the busy Refresh has (${[...busyClasses.map((c) => `.${c}`), ...busyAttrs.map((a) => `[${a}]`)].join(' ')})`,
   );
 });
 
@@ -2218,7 +2386,7 @@ function detailOn(origin: string, over: { mrOrigin?: string } = {}): MergeReques
   );
 }
 
-/** Every piece of text on the page that is a link when GitLab's URL is usable. */
+/** Every link on the page when GitLab's URL is usable, by accessible name: the visible text, or the aria-label of the header's Open in GitLab icon (§9.3). */
 const DATA_LINK_TEXTS = [
   'Open in GitLab',
   'Pipeline #1234',
@@ -2231,7 +2399,7 @@ const DATA_LINK_TEXTS = [
   'v1.4',
 ];
 
-const linkOn = (s: Sections, text: string): Control | undefined => controlsOf(allHtml(s)).find((c) => c.text === text);
+const linkOn = (s: Sections, name: string): Control | undefined => controlsOf(allHtml(s)).find((c) => nameOf(c) === name);
 
 test('AC-8: on the account\'s own origin every link built from GitLab data has its href: Open in GitLab, the pipeline, each commit, "see all", "too long", the comments and the milestone (F29)', async () => {
   const s = await render({ detail: detailOn(BASE_URL) });
@@ -2415,6 +2583,9 @@ test('AC-8: every href on the rendered page is absolute http(s), a query-less ma
     '<a href="mailto:x@y.example?attach=/etc/passwd">m</a>',
     '<a href="/acme/api/-/issues/1">ok</a>',
     '<a href="#note_1">frag</a>',
+    // §8.2 drops svg and math with their content; on the page the description must not add an svg to the toolbar's two.
+    '<svg onload="alert(1)"><a href="javascript:alert(2)"><text>svg link</text></a></svg>',
+    '<math><mi xlink:href="javascript:alert(3)">m</mi></math>',
   ].join(' ');
   const s = await render({
     detail: detail(
@@ -2423,7 +2594,11 @@ test('AC-8: every href on the rendered page is absolute http(s), a query-less ma
     ),
   });
   const html = allHtml(s);
-  assertInertHtml(html, 'rendered page', ['script', 'img', 'iframe', 'form', 'input', 'svg', 'object', 'embed', 'style', 'base', 'meta', 'link']);
+  // §9.3: the toolbar's two icons are the only svg on the page; with them cut out, svg stays forbidden everywhere, the description included.
+  const { rest, icons } = await cutToolbarIcons(s, 'rendered page');
+  assert.equal(icons, 2, 'the header has the Refresh and Open in GitLab icons');
+  assert.equal(countOf(sectionOf(s.main, 'Description').toLowerCase(), '<svg'), 0, 'the description brings no svg');
+  assertInertHtml(rest, 'rendered page', ['script', 'img', 'iframe', 'form', 'input', 'svg', 'math', 'object', 'embed', 'style', 'base', 'meta', 'link']);
   assert.ok(hrefsOf(html).length > 5, 'the page has links to check');
   assert.ok(hrefsOf(html).includes(`${BASE_URL}/acme/api/-/issues/1`));
   assert.ok(!html.includes('javascript:'));
@@ -3110,7 +3285,8 @@ test('AC-13: the Merge Requests view has the welcome text of §9.1, shown when t
   );
 });
 
-test('AC-13: the shipped file list is unchanged: the same six files', () => {
+// ADR 0008 (2026-12-02) added LICENSE.md to the allowlist, so the licence text travels with the .vsix: the six files of before plus that one.
+test('AC-13: the shipped file list is the six files of before plus LICENSE.md, and nothing else (ADR 0008)', () => {
   if (!existsSync(join(ROOT, 'dist/extension.js'))) {
     const build = spawnSync(process.execPath, ['esbuild.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 120_000 });
     assert.equal(build.status, 0, `node esbuild.mjs failed (status ${build.status}): ${build.stdout}${build.stderr}`);
@@ -3118,7 +3294,7 @@ test('AC-13: the shipped file list is unchanged: the same six files', () => {
   const ls = spawnSync(join(ROOT, 'node_modules/.bin/vsce'), ['ls', '--no-dependencies'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
   assert.equal(ls.status, 0, `vsce ls failed (status ${ls.status}): ${ls.stdout}${ls.stderr}`);
   const files = ls.stdout.split('\n').map((l) => l.trim().replaceAll('\\', '/')).filter(Boolean);
-  assert.deepEqual([...files].sort(), ['CHANGELOG.md', 'README.md', 'dist/extension.js', 'media/icon.png', 'media/pipeline.svg', 'package.json']);
+  assert.deepEqual([...files].sort(), ['CHANGELOG.md', 'LICENSE.md', 'README.md', 'dist/extension.js', 'media/icon.png', 'media/pipeline.svg', 'package.json']);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -3250,7 +3426,10 @@ test('AC-15: pnpm smoke GETs the three merge request groups and the detail of th
     assert.ok(lists.every((r) => r.query.get('state') === 'opened'));
 
     const details = fake.requests.filter((r) => /^\/api\/v4\/projects\/[^/]+\/merge_requests\/\d+$/.test(r.path));
-    assert.ok(details.some((r) => r.path.endsWith('/merge_requests/512') && r.query.get('render_html') === 'true'), 'the detail of !512');
+    assert.ok(
+      details.some((r) => r.path.endsWith('/merge_requests/512') && r.query.get('render_html') === 'true' && r.query.get('with_merge_status_recheck') === 'true'),
+      'the detail of !512, asked for with render_html and the merge status recheck',
+    );
     assert.ok(!fake.requests.some((r) => /\/merge_requests\/(?:510|511)/.test(r.path)), 'only the first merge request found');
     assert.match(run.stdout, /!512\b/, 'the output names the merge request it looked at');
     assert.ok(!/!(?:510|511)\b/.test(run.stdout), 'and not the others');
@@ -3388,6 +3567,7 @@ test('RF-1: a pasted URL reaches the account\'s instance as one GET with an enco
     assert.ok(instance.requests.length >= 1);
     assert.equal(instance.requests[0].path, '/api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510');
     assert.equal(instance.requests[0].query.get('render_html'), 'true');
+    assert.equal(instance.requests[0].query.get('with_merge_status_recheck'), 'true');
     assert.ok(instance.requests.every((r) => r.method === 'GET' && r.headers['private-token'] === SENTINEL_TOKEN));
 
     const lookalike = matchMergeRequestUrl(`${foreign.baseUrl}/${PROJECT_PATH}/-/merge_requests/510`, accounts);
@@ -3641,9 +3821,14 @@ test('RF-2: hostile titles, labels, branches, users, stages, jobs, commits and e
     webUrl: 'javascript:alert(1)',
     error: { kind: 'notFound', message: panelMessage },
   });
-  const forbidden = ['script', 'img', 'iframe', 'form', 'input', 'svg', 'object', 'embed', 'textarea', 'video', 'audio', 'marquee', 'x-injected', 'base', 'meta', 'link', 'style'];
-  for (const [label, sections] of [['with jobs', withJobs], ['with errors', withErrors], ['with the error panel', withPanel]] as const) {
-    assertInertHtml(allHtml(sections), label, forbidden);
+  const forbidden = ['script', 'img', 'iframe', 'form', 'input', 'svg', 'math', 'object', 'embed', 'textarea', 'video', 'audio', 'marquee', 'x-injected', 'base', 'meta', 'link', 'style'];
+  // §9.3: the header's Refresh and Open in GitLab icons are the only svg allowed, fixed markup that hostile data leaves untouched
+  // (cutToolbarIcons checks that); with them cut out, svg stays forbidden. Whether the error panel's header has the toolbar is not
+  // the spec's to say, so only the two pages with data must have it.
+  for (const [label, sections, toolbar] of [['with jobs', withJobs, true], ['with errors', withErrors, true], ['with the error panel', withPanel, false]] as const) {
+    const { rest, icons } = await cutToolbarIcons(sections, label);
+    if (toolbar) assert.equal(icons, 2, `${label}: the header has the Refresh and Open in GitLab icons`);
+    assertInertHtml(rest, label, forbidden);
   }
 
   const html = allHtml(withJobs);
