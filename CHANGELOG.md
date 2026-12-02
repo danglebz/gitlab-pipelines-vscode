@@ -2,6 +2,28 @@
 
 All notable changes to this extension are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.0.0 - 2026-12-03
+
+### ⚠ BREAKING CHANGES
+
+* the extension ID changes from dabz.gitlab-pipelines-multi to
+danglebz.gitlab-pipelines-multi. Uninstall the old extension first
+(code --uninstall-extension dabz.gitlab-pipelines-multi), then add your GitLab accounts
+again: VS Code keeps accounts and tokens per extension ID.
+
+### Added
+
+- **mr:** icon buttons in the overview header
+- publish the extension as danglebz.gitlab-pipelines-multi
+- show merge requests and a merge request overview tab
+
+### Fixed
+
+- **gitlab:** never send the token on a redirect to another host
+- **mr:** drop malformed list entries and keep page links on the account's host
+- **mr:** show the real merge status within seconds
+- **notifications:** keep GitLab text unclickable and open only the account's links
+
 ## 0.2.5 - 2026-11-25
 
 - Correct the README: development needs Node 24. Early Node 22 releases such as 22.14 can't run the tests. No changes to the extension.
