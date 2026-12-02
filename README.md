@@ -5,49 +5,45 @@ It isn't tied to the repo you have open, unlike the official GitLab Workflow ext
 
 Not affiliated with or endorsed by GitLab Inc.
 
+[Repository](https://github.com/danglebz/gitlab-pipelines-vscode) · [Issues](https://github.com/danglebz/gitlab-pipelines-vscode/issues) · [License](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md)
+
 ## Features
 
-- **One dashboard for every account**: account → project → pipeline → stage → job, with projects sorted by their latest pipeline and refreshed automatically.
-- **Job logs in the editor**: ANSI codes, section markers and runner timestamps are stripped, so you can search a log like any file.
-  - GitLab sections become folding regions and show up in Outline / breadcrumbs with their durations.
-  - Logs of running jobs refresh every 3 seconds and follow the tail while you're scrolled to the bottom.
-- **A Merge Requests view** below Pipelines. For each account it lists your open merge requests in three groups: Review requested, Assigned to me and Created by me.
+- **One dashboard for every account.** Browse account → project → pipeline → stage → job. Projects are sorted by their latest pipeline and refresh automatically.
+- **Job logs in the editor.** ANSI codes, section markers and runner timestamps are stripped, so you can search a log like any file.
+  - GitLab sections become folding regions and show up in Outline and breadcrumbs with their durations.
+  - The log of a running job refreshes every 3 seconds and follows the tail while you're scrolled to the bottom.
+- **Merge requests.** A Merge Requests view below Pipelines lists, for each account, your open merge requests in three groups: Review requested, Assigned to me and Created by me.
   - Each group shows the 20 most recently updated. With more, the last node, "Showing the 20 most recent — see all in GitLab", opens the full list in your browser.
-  - The view only loads while it is visible, and refreshes every `pollIntervalSeconds`. A window that isn't focused doesn't refresh it, and catches up when you come back.
+  - The view refreshes every `pollIntervalSeconds` while it is visible, and not while it is hidden or its window isn't focused.
 - **A merge request overview in the editor**, one tab per merge request, titled `!<iid> <title>`. It shows:
   - the header: state (open, draft, merged or closed), author, and source → target branch
   - the merge status, as text: whether the merge request can be merged now, and if not, why
   - CI: the head pipeline and its jobs by stage. Click a job to open its log, as in the Pipelines view.
   - the description, the 20 most recent commits, and the number of comments with a link to them in GitLab
   - the reviewers (with ✓ once they approve), assignees, labels and milestone
-  - While the tab is visible and the merge request is open, it refreshes every `pollIntervalSeconds`. A merged or closed merge request doesn't refresh on its own.
-  - It is view only: you can't merge, comment or approve from VS Code.
-- **Open Merge Request**: open the overview from a pipeline, a pasted URL, or a `vscode://` link. See [Opening a merge request](#opening-a-merge-request).
+
+  While the tab is visible and the merge request is open, it refreshes every `pollIntervalSeconds`. A merged or closed merge request doesn't refresh on its own. For now it is view only: you can't merge, comment or approve from VS Code.
+- **Open Merge Request** from a pipeline, a pasted URL, or a `vscode://` link. See [Opening a merge request](#opening-a-merge-request).
 - **Retry / Cancel / Run manual job**, for jobs and whole pipelines. You're asked to confirm first; turn that off in settings.
 - **Notifications when a pipeline finishes.** By default you're only told about your own pipelines that fail. With several VS Code windows open, only one window notifies.
 - **Per-account read-only mode.** Accounts with a `read_api` token have no action buttons. You can also lock any account with "Toggle Read-only Mode".
-- A status bar summary such as `CI ⟳2 ✖1`, plus a badge on the view icon with the number of failing branches.
-- Filters: mine only, by status (running, failed). Hide projects you don't care about with right-click → Hide Project.
+- **At a glance.** A status bar summary such as `CI ⟳2 ✖1`, and a badge on the view icon with the number of failing branches.
+- **Filters.** Mine only, or by status (running, failed). Hide projects you don't care about with right-click → Hide Project.
 
 ## Install
 
-You need Node 24 (`nvm use` reads `.nvmrc`) and pnpm 10 (`corepack enable`).
+1. Download `gitlab-pipelines-multi-<version>.vsix` from the project's GitLab Releases page.
+2. Install it, with the version number of the file you downloaded:
 
-```bash
-pnpm install
-make install   # builds gitlab-pipelines-multi-<version>.vsix and installs it into VS Code
-```
+   ```bash
+   code --install-extension gitlab-pipelines-multi-<version>.vsix
+   ```
 
-Then reload VS Code (Developer: Reload Window). To update later, run `make update`: it pulls the latest code, then builds and installs it.
+   Or use the Extensions view: the **…** menu, then **Install from VSIX…**.
+3. Reload VS Code (Developer: Reload Window), then add an account (see [Adding an account](#adding-an-account)).
 
-Without `make`:
-
-```bash
-pnpm package   # writes gitlab-pipelines-multi-<version>.vsix
-code --install-extension gitlab-pipelines-multi-*.vsix
-```
-
-The glob matches every .vsix in this folder, so delete older ones first.
+To update, install the newer `.vsix` the same way and reload. Your accounts stay.
 
 **Updating from `dabz.gitlab-pipelines-multi`.** The publisher was renamed, so the extension ID is now `danglebz.gitlab-pipelines-multi`. VS Code keeps accounts and tokens per extension ID, so the new extension starts with none, and installing it doesn't remove the old one. Both register the same commands, so uninstall the old one first, reload VS Code, then add your accounts again (see Adding an account below):
 
@@ -56,6 +52,22 @@ code --uninstall-extension dabz.gitlab-pipelines-multi
 ```
 
 You only need to do this once.
+
+**Building from source.** You need Node 24 (`nvm use` reads `.nvmrc`) and pnpm 10 (`corepack enable`). In a clone of the source repository:
+
+```bash
+pnpm install
+make install   # builds gitlab-pipelines-multi-<version>.vsix and installs it into VS Code
+```
+
+Without `make`:
+
+```bash
+pnpm package   # writes gitlab-pipelines-multi-<version>.vsix
+code --install-extension gitlab-pipelines-multi-*.vsix
+```
+
+The glob matches every .vsix in that folder, so delete older ones first. Reload VS Code afterwards. To update a source install later, run `make update`: it pulls the latest code, then builds and installs it.
 
 ## Adding an account
 
@@ -142,69 +154,19 @@ Merge requests add only GET requests, and only while you look at them:
 - Downstream pipelines triggered through bridge jobs aren't shown yet. Child pipelines appear as their own entries, labelled `child`.
 - Personal Access Tokens only (no OAuth). For instances behind SSO / Cloudflare Access, `/api/v4` must be reachable with a token alone.
 - For self-signed TLS certificates, add the CA to the system Keychain; VS Code uses the system certificates.
-- The extension doesn't follow a redirect to another host or port, or from `https` to `http`, for any request, because the token would be sent along. It follows at most 3 redirects, and only within the account's own instance or from `http` to `https` on the same host. An instance that redirects its API elsewhere shows "Redirected to `<host>` — the token is not sent there; SSO or Cloudflare Access may be in the way". Remove the account and add it again with the URL of that final host. A write action (retry, cancel, run-manual-job) follows only a 307 or 308 redirect. After a 301, 302 or 303 it stops with "GitLab answered with a redirect — the action was not sent again", so an action never runs twice.
+- **Redirects.** The extension doesn't follow a redirect to another host or port, or from `https` to `http`, for any request, because the token would be sent along. It follows at most 3 redirects, and only within the account's own instance or from `http` to `https` on the same host.
+  - An instance that redirects its API elsewhere shows "Redirected to `<host>` — the token is not sent there; SSO or Cloudflare Access may be in the way". Remove the account and add it again with the URL of that final host.
+  - A write action (retry, cancel, run-manual-job) follows only a 307 or 308 redirect. After a 301, 302 or 303 it stops with "GitLab answered with a redirect — the action was not sent again", so an action never runs twice.
 - In a merge request description, images aren't loaded: each shows as an `Image: …` link that opens in your browser. A description over 256 KB, or with an extreme amount of markup, shows as plain text with a "see it in GitLab" link.
 - A reviewer's ✓ comes from the approvals request. If an instance doesn't answer it, no ✓ is shown and there is no error.
 - Merge requests are view only. Comments show as a count, with a link to read them in GitLab; there are no diffs.
 
 ## Development
 
-Run `make` to list the shortcuts. The underlying commands:
-
-```bash
-pnpm install
-pnpm watch        # then press F5 in VS Code to start an Extension Development Host
-pnpm typecheck
-pnpm lint         # Oxlint, including type-aware rules such as no-floating-promises (config in .oxlintrc.json)
-pnpm test         # unit tests, plus acceptance tests for the package contents and docs
-pnpm check        # typecheck, lint and test, in that order
-GITLAB_URL=https://gitlab.example.com GITLAB_TOKEN=glpat-… pnpm smoke   # client check against a real instance (GET only)
-```
-
-Code layout:
-
-- `src/gitlab.ts`: REST client (plain fetch, no `vscode` import), including the redirect policy
-- `src/logFormat.ts`: turns a raw trace into text lines and sections
-- `src/dashboard.ts`: polls every account, caches, detects pipelines that just finished
-- `src/tree.ts`: the Pipelines view's TreeDataProvider
-- `src/jobLog.ts`: `gitlab-job://` virtual documents with folding, outline and live refresh
-- `src/accounts.ts`: account metadata in globalState; tokens in SecretStorage
-- `src/notifier.ts`, `src/leader.ts`: notifications, and picking which window polls
-- `src/mergeRequest.ts`: merge request URL matching, the `vscode://` link parser and the loader for one merge request's data (no `vscode` import)
-- `src/pipelineStatus.ts`: pipeline status words and aggregation, shared by the trees and the overview (no `vscode` import)
-- `src/mrPage.ts`: builds the overview's HTML as strings, including the description sanitizer (no `vscode` import)
-- `src/mrTree.ts`: the Merge Requests view's TreeDataProvider
-- `src/mrOverview.ts`: the overview tabs, one webview panel per merge request, with their refresh timers
-
-### Commits and releases
-
-Releases are automatic. Don't edit `version` in `package.json` or add `CHANGELOG.md` entries by hand.
-
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>[(<scope>)][!]: <summary>`, for example `fix(tree): keep the selection after a refresh`. The type decides the next version:
-
-| Commit | Release |
-|---|---|
-| `fix: …` | patch (0.3.0 → 0.3.1) |
-| `feat: …` | minor (0.3.1 → 0.4.0) |
-| `feat!: …`, or a `BREAKING CHANGE:` footer | major (0.4.0 → 1.0.0) |
-| `docs`, `build`, `ci`, `chore`, `refactor`, `test`, `style` | none |
-
-When commits reach `main`, the `release` job runs semantic-release (`release.config.mjs`). If there is a `fix`, `feat` or breaking change since the last `vX.Y.Z` tag, it:
-
-1. adds the entry to `CHANGELOG.md` and sets `version` in `package.json`
-2. builds the `.vsix`
-3. commits both files to `main` as `chore(release): X.Y.Z [skip ci]` and tags `vX.Y.Z`
-4. creates a GitLab Release with the `.vsix` attached (kept in the project's Package Registry)
-
-Pull `main` after a release before you start the next branch. To install a released version, download the `.vsix` from the GitLab Release, or check out its tag and run `make install`.
-
-The `release` job needs the CI/CD variable `GITLAB_TOKEN`, masked and protected: a project access token with the Maintainer role and the `api` and `write_repository` scopes. Project access tokens expire after a year at most, so renew it before then.
-
-### CI
-
-`.gitlab-ci.yml` runs `typecheck`, `lint`, `test`, `commitlint` (branches only), SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days. On `main`, `release` runs last.
+The build steps, test commands, commit and release rules, CI jobs and a map of the code are in `CONTRIBUTING.md` in the source repository.
+Bugs and feature requests go to the [Issues](https://github.com/danglebz/gitlab-pipelines-vscode/issues) of the public copy at [danglebz/gitlab-pipelines-vscode](https://github.com/danglebz/gitlab-pipelines-vscode).
 
 ## License and security
 
-Proprietary, all rights reserved. The terms are in `LICENSE.md` in the source repository.
-To report a security problem privately, and to see how the extension stores tokens and which hosts it talks to, read `SECURITY.md` there.
+Proprietary, all rights reserved. The terms are in `LICENSE.md`, which comes with this extension and is in the source repository.
+To report a security problem privately instead of in a public issue, and to see how the extension stores tokens and which hosts it talks to, read `SECURITY.md` in the source repository.

@@ -4,6 +4,8 @@
 
 Accepted, 2026-11-23. Updated the same day: the Marketplace listing was dropped and `LICENSE` no longer ships. The allowlist stays, so a private `.vsix` passed around by hand carries no private files either.
 
+Updated 2026-12-02: `LICENSE.md` ships again, so the licence text travels with the `.vsix` ([0008](0008-public-home-on-github.md)). The list below is the original six files plus that one.
+
 ## Context
 
 Until 0.1.1, `.vscodeignore` was a denylist: it named `.vscode/**`, `src/**`, `test/**`, `scripts/**`, `node_modules/**`, source maps, `*.ts`, build and config files, and `*.vsix`. Anything not named shipped. Several files now in the repository root are not named, for example `CLAUDE.md`, `DESIGN.md`, `docs/` and `.team/`. A local `.env` would ship too.
@@ -14,13 +16,13 @@ The `.vsix` is handed to other people, so an unnamed file leaking into it is a d
 
 `.vscodeignore` starts with `**` (ignore everything), then re-includes exactly the files that ship, one `!` line each:
 
-- `package.json`, `README.md`, `CHANGELOG.md`
+- `package.json`, `README.md`, `CHANGELOG.md` (and `LICENSE.md`, added by 0008)
 - `dist/extension.js`
 - `media/pipeline.svg`, `media/icon.png`
 
 The media files are named one by one instead of `!media/**`, so the icon source `media/icon.svg` and any future media file do not ship by default.
 
-A test guards the list. `test/package.acceptance.test.ts` runs `vsce ls --no-dependencies` and requires the output to equal those six files exactly (AC-1). It also checks that nothing under `src/`, `test/`, `docs/` or `.team/`, no `CLAUDE.md`, `DESIGN.md`, source map or `.env*` file is listed (RF-1).
+A test guards the list. `test/package.acceptance.test.ts` runs `vsce ls --no-dependencies` and requires the output to equal the files in this list exactly (AC-1). It also checks that nothing under `src/`, `test/`, `docs/` or `.team/`, no `CLAUDE.md`, `DESIGN.md`, source map or `.env*` file is listed (RF-1).
 
 ## Consequences
 

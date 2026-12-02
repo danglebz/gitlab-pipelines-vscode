@@ -6,10 +6,10 @@ Only the latest version gets security fixes. The extension ships as a `.vsix` fi
 
 ## Reporting a vulnerability
 
-Report it privately. Don't open a public issue, and don't post the details in a shared chat channel.
+Report it privately. Never in a public issue, and don't post the details in a shared chat channel.
 
-- Open a **confidential** issue in the project's GitLab repository, or
-- message the maintainer directly (the person who gave you the `.vsix`).
+- Use the **Report a vulnerability** button on the [Security page of the public repository](https://github.com/danglebz/gitlab-pipelines-vscode/security) (GitHub private vulnerability reporting), or
+- if you have access to the project's GitLab, open a **confidential** issue there.
 
 Include:
 

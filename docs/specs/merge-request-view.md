@@ -106,6 +106,7 @@ Each criterion lists the seam that proves it (see §11).
 - **AC-10:** Refresh behaviour:
   - While the tab is visible and the merge request is open or draft, it refreshes every `pollIntervalSeconds`.
   - It does not refresh while hidden, or when the merge request is merged or closed.
+  - When a load returns a merge status still being computed (`unchecked`, `checking` or `preparing`) for an open merge request, it loads again after 3 s and, if still computing, after 10 s more, then falls back to the normal interval. At most two such quick re-checks per merge request until the status settles; only while the tab is visible (finding F37).
   - Refresh while a load is in flight starts no second request.
   - An answer that arrives after the tab closed, or after a newer load started, is dropped.
   - If the account is removed, the tab shows "This account has been removed" and stops.
@@ -118,7 +119,7 @@ Each criterion lists the seam that proves it (see §11).
   - declares the view, the two new commands, the menus and `when` clauses, and the welcome text in §9.1–9.2
   - adds `onUri` to `activationEvents`
   - gives the package `description` from §9.6
-  - leaves the shipped file list unchanged
+  - ships exactly the six runtime files plus `LICENSE.md` (ADR 0008)
   - Proved at S4.
 - **AC-14:** The README documents:
   - the Merge Requests view and the overview
@@ -180,7 +181,7 @@ Each criterion lists the seam that proves it (see §11).
 | `listMyMergeRequests('review_requested', u, 20)` | `merge_requests?scope=all&reviewer_username=<u>&state=opened&order_by=updated_at&sort=desc&per_page=20` | `reviewer_username` works on older instances, unlike `scope=reviews_for_me` |
 | `listMyMergeRequests('assigned', u, 20)` | `merge_requests?scope=assigned_to_me&state=opened&order_by=updated_at&sort=desc&per_page=20` | |
 | `listMyMergeRequests('created', u, 20)` | `merge_requests?scope=created_by_me&state=opened&order_by=updated_at&sort=desc&per_page=20` | |
-| `getMergeRequest(p, iid)` | `projects/<p>/merge_requests/<iid>?render_html=true` | Adds `title_html` and `description_html` |
+| `getMergeRequest(p, iid)` | `projects/<p>/merge_requests/<iid>?render_html=true&with_merge_status_recheck=true` | Adds `title_html` and `description_html`; GitLab documents the recheck parameter for the list endpoints only; the single endpoint already starts an asynchronous merge status check on every GET, so the real status arrives on the next request. The quick re-check in AC-10 makes that request come within seconds (finding F37) |
 | `listMergeRequestCommits(p, iid, 20)` | `projects/<p>/merge_requests/<iid>/commits?per_page=20&page=1` | |
 | `getMergeRequestApprovals(p, iid)` | `projects/<p>/merge_requests/<iid>/approvals` | Available on all tiers. Any error → `undefined` |
 | existing `listPipelineJobs(pipeline.project_id, pipeline.id)` | unchanged | Uses the pipeline's own project (fork merge requests) |
@@ -507,17 +508,16 @@ Both use the `when` clause `view == gitlabPipelines.dashboard && viewItem =~ /^p
 ### 9.3 Merge request overview layout
 
 DOM order, which is also the tab order:
-1. `header`
-2. toolbar
-3. `main`: Merge status, CI, Description, Commits, Comments
-4. `aside aria-label="Merge request details"`: Reviewers, Assignees, Labels, Milestone
+1. `header`: the overline row with the toolbar icons, the `<h1>`, then the meta row with "Last updated"
+2. `main`: Merge status, CI, Description, Commits, Comments
+3. `aside aria-label="Merge request details"`: Reviewers, Assignees, Labels, Milestone
 
 At 720 px and wider there are two columns with a 260 px sidebar. Below 720 px there is one column with the sidebar last. There is no CSS reordering.
 
 ```
-Acme GitLab · acme/api
-!510  Fix retry button state            Last updated 10:14:05 [Refresh] [Open in GitLab]
-[open]  By @jane · 2h ago · feature/retry-fix → main
+Acme GitLab · acme/api                                                        [↻] [↗]
+!510  Fix retry button state
+[open]  By @jane · 2h ago · feature/retry-fix → main          Last updated 10:14:05
 ──────────────────────────────────────────────────┬──────────────────────
 Merge status                                      │ Reviewers
  ○ Pipeline is still running                      │  @bob ✓
@@ -541,7 +541,7 @@ Comments                                          │
   - A state pill: the lowercase word, in `--vscode-badge-*`.
   - The meta line: `By @<author> · <timeAgo(created_at)> · <source> → <target>`. The branches are in `<code>`. The arrow is `aria-hidden` and followed by a visually hidden "into".
   - Merged and closed add `· merged <timeAgo>` or `· closed <timeAgo>`.
-- **Toolbar:** `Last updated HH:MM:SS` (`toLocaleTimeString('en-GB')`), then the buttons "Refresh" and "Open in GitLab". Open in GitLab is a link that looks like a button.
+- **Toolbar (user request, 2026-12-02):** Refresh and Open in GitLab are icon buttons (inline SVG: a circular arrow and an external-link arrow) at the right end of the overline row (`<account label> · <projectPath>`). Each has `aria-label` and `title` "Refresh" / "Open in GitLab", a 28 px target, and the focus outline. While refreshing, the Refresh icon spins (no spin under `prefers-reduced-motion`), the button is `aria-disabled`, and its label becomes "Refreshing…". `Last updated HH:MM:SS` (`toLocaleTimeString('en-GB')`) moves to the right end of the meta row (state pill, author, branches). Open in GitLab stays a link.
 - **Merge status:** one line, a glyph plus the text from §9.5. Merged reads "Merged into <target>"; closed reads "Closed without merging".
 - **CI:**
   - The summary row: the glyph and `statusText`, "Pipeline #<iid>" (a link), the duration and `timeAgo`.
@@ -700,6 +700,7 @@ Error panel: the heading `⚠ Could not load !<iid>`, then `[<account label>] <m
 ### 9.7 Accessibility (WCAG 2.2 AA)
 
 - **Page:** `<html lang="en">` with a `<title>`. One `<h1>`, an `<h2>` per section, and the landmarks `header`, `main` and `aside`.
+- **Tab order:** the toolbar icons sit in the overline row, before the `<h1>` in the DOM and so in tab order. After the first load focus is on the `<h1>`; Shift+Tab reaches the icons.
 - **Elements:** an action inside VS Code is a `<button>`; a link out to GitLab is an `<a>`.
 - **Focus:**
   - The `<h1>` gets focus (`tabindex="-1"`) after the first load.
@@ -770,5 +771,5 @@ The requests are GETs and safe to repeat. The table covers what the client does 
 - **M4:** The command with a valid URL, a URL with `/diffs#note_1`, an invalid URL, an unknown host, and two accounts on one instance.
 - **M5:** `open 'vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded>'` from a terminal opens the overview. A bad link shows the error. A link clicked in the Claude Code chat also opens it, if the chat allows `vscode://` links.
 - **M6:** The same merge request opened three ways gives one tab. The title updates after the load.
-- **M7:** Refresh timing: it stops when the tab is hidden and when the merge request is merged. Remove the account with the tab open. A double click on Refresh. While a refresh runs, `<main>` carries `aria-busy="true"` and loses it after (finding F31).
+- **M7:** Refresh timing: it stops when the tab is hidden and when the merge request is merged. Remove the account with the tab open. A double click on Refresh. While a refresh runs, `<main>` carries `aria-busy="true"` and loses it after (finding F31). Open a merge request GitLab hasn't checked yet: "Not checked yet" turns into the real merge status within about 3–13 s, without waiting for the poll interval (finding F37).
 - **M8:** Keyboard only: tab through the overview, open a job log, Show More. Check in light, dark and high-contrast themes.

@@ -11,6 +11,7 @@
 | Status of a pipeline or job | Through `statusIcon` and `statusText` (`src/status.ts`) only. No new colours: only existing `ThemeColor`s. A merge request's CI status is its head pipeline's status. |
 | Merge request state | A codicon plus the lowercase state word: open `git-pull-request`, merged `git-merge`, closed `git-pull-request-closed`, draft `git-pull-request-draft`. The word always appears next to the icon or in the tooltip; colour alone never carries the state. |
 | Merge request overview tab | One tab per merge request; opening it again focuses the existing tab. Title `!<iid> <title>`. |
+| Icon button in the merge request overview | Inline SVG (the webview has no codicon font), `aria-label` and `title` with the action's name, a 28 px target, the `focusBorder` outline, colours from theme variables only. Animation only when `prefers-reduced-motion` allows it. |
 | Command title | Title Case, under the category "GitLab Pipelines", no trailing "…" even when the command prompts for input. Commands that need a tree node are hidden from the Command Palette. |
 | Input prompt | `prompt` is a noun label ("Merge request URL"). `placeHolder` is an example value. Validation is one short phrase with no period, and nothing while the field is empty. Esc closes silently. |
 

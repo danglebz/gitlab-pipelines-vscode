@@ -2,7 +2,9 @@
 
 ## Status
 
-Superseded, 2026-11-23. The extension is no longer published to the VS Code Marketplace, so there is no public listing to protect. The practical parts stay: `--allow-missing-repository` keeps `vsce package` from prompting, and the README keeps only absolute links because a relative one still makes `vsce package` fail without a repository.
+Superseded by [0008](0008-public-home-on-github.md), 2026-12-02.
+
+Before that, on 2026-11-23, the Marketplace part was already superseded: the extension is no longer published to the VS Code Marketplace, so there was no public listing to protect. The practical parts stayed until 0008: `--allow-missing-repository` kept `vsce package` from prompting, and the README kept only absolute links because a relative one still made `vsce package` fail without a repository. 0008 adds the `repository`, `bugs` and `homepage` fields and drops the flag, as the last Consequences bullet below anticipated.
 
 ## Context
 
