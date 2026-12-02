@@ -400,11 +400,15 @@ p { margin: 0; }
 .muted, .overline, .meta, .updated, .hint { color: var(--vscode-descriptionForeground); }
 
 header { padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, transparent)); }
-.overline { font-size: 0.9em; overflow-wrap: anywhere; }
-.titlebar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin: 4px 0; }
-.titlebar h1 { flex: 1 1 18em; min-width: 0; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+/* First row: the overline, and the icon buttons at its right end. At 320 px the overline wraps inside its box; below about 12em the toolbar drops to the next row, still at the right. */
+.topline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.overline { flex: 1 1 10em; min-width: 0; font-size: 0.9em; overflow-wrap: anywhere; }
+.toolbar { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+header h1 { margin: 4px 0; }
+/* Meta row: the state pill, author and branches, and "Last updated" at the right end (it drops to its own row, still at the right, when the line is long). */
+.metarow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.updated { margin-left: auto; }
 
 .btn {
   display: inline-flex;
@@ -428,6 +432,36 @@ header { padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var
 /* A link that looks like a button: a:hover must not repaint its label (the hover colour is for text links). Primary after secondary. */
 a.btn, a.btn:hover { color: var(--vscode-button-secondaryForeground); }
 a.btn-primary, a.btn-primary:hover { color: var(--vscode-button-foreground); }
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: transparent;
+}
+.icon-btn:hover { background: var(--vscode-toolbar-hoverBackground); border-color: var(--vscode-toolbar-hoverOutline, transparent); }
+.icon-btn:active { background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
+.icon-btn svg { flex: none; width: 16px; height: 16px; }
+.icon-btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.icon-btn[aria-disabled="true"]:hover { background: transparent; border-color: transparent; }
+/* A link that looks like an icon button: a:hover must not repaint the icon with the link colour. */
+a.icon-btn, a.icon-btn:hover { color: var(--vscode-icon-foreground, var(--vscode-foreground)); }
+@keyframes mr-spin { to { transform: rotate(360deg); } }
+/* The only animation on the page, and only where the user has not asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .icon-btn.is-busy svg { animation: mr-spin 1s linear infinite; }
+}
 
 .pill {
   display: inline-block;
@@ -542,7 +576,8 @@ pre.plain { margin: 0; padding: 8px; font-family: var(--vscode-editor-font-famil
 //   hidden and shown again (the page is rebuilt then) comes back where it was.
 // - Title and announcement are set as text, never as HTML. Selectors built from data-* values go through CSS.escape.
 // - aria-busy goes on main from a marker in the update (the wrapper of the sections carries aria-busy), and the Refresh button of the
-//   error panel shows "Refreshing..." from the same marker, so the panel's HTML does not depend on a running retry.
+//   error panel shows "Refreshing..." from the same marker, so the panel's HTML does not depend on a running retry. The Refresh icon
+//   in the header is not touched here: it comes from the state (aria-label, title, aria-disabled and the is-busy marker the CSS spins).
 // - The description is clamped here (§9.3): when it is taller than about 320 px, the box is cut and the Show More button
 //   (in the HTML, hidden) appears. Expanded or not is kept across updates. Content that gets focus while it is cut off
 //   expands the box, so a focused link is never out of sight.
@@ -955,19 +990,48 @@ const clock = (ms: number): string => new Date(ms).toLocaleTimeString('en-GB');
 /** "1 job", "2 jobs": the count with its noun. */
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-function refreshButton(label: 'Refresh' | 'Refreshing…', disabled: boolean): string {
-  return `<button type="button" class="btn" data-action="refresh"${disabled ? ' aria-disabled="true"' : ''}>${label}</button>`;
+/**
+ * Inline SVG for the two toolbar icons (the webview has no codicon font and loads no file). Fixed markup, drawn on a 16 px grid
+ * with `currentColor`, so the theme colours it and nothing in it comes from GitLab data. It is decoration: the control carries
+ * the name. No `style` attribute (the CSP allows none) and nothing that references another resource.
+ */
+const icon = (paths: string): string =>
+  `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+
+/** A circular arrow. */
+const REFRESH_ICON = icon('<path d="M13.25 8A5.25 5.25 0 1 1 11.71 4.29"/><path d="M11.71 1.5v2.79H8.92"/>');
+/** An arrow leaving a box. */
+const OPEN_ICON = icon('<path d="M6.75 3H3.75A.75.75 0 0 0 3 3.75v8.5c0 .41.34.75.75.75h8.5c.41 0 .75-.34.75-.75V9.25"/><path d="M9.5 2.75h3.75V6.5"/><path d="M13.25 2.75 7.5 8.5"/>');
+
+/**
+ * The Refresh icon button of the header. `busy` is a refresh in flight: the button is aria-disabled, named "Refreshing…", and
+ * carries the `is-busy` marker the style sheet spins (not under reduced motion). `disabled` is the placeholder before the first
+ * load: aria-disabled, still named "Refresh", and it does not spin. `data-action` is its stable key for the page script.
+ */
+function refreshIconButton(mode: 'idle' | 'busy' | 'disabled'): string {
+  const label = mode === 'busy' ? 'Refreshing…' : 'Refresh';
+  return (
+    `<button type="button" class="icon-btn${mode === 'busy' ? ' is-busy' : ''}" data-action="refresh"${mode === 'idle' ? '' : ' aria-disabled="true"'} ` +
+    `aria-label="${label}" title="${label}">${REFRESH_ICON}</button>`
+  );
 }
 
 /**
- * A link out to GitLab. Without a URL it is a disabled placeholder, so the toolbar keeps its shape.
+ * The Open in GitLab link of the header, an icon. Without a URL it is a disabled placeholder, so the toolbar keeps its shape.
  * `data-action` is its stable key: the page script finds it again by that after the header is rebuilt, so focus stays on it.
  */
-function openInGitLab(href: string | undefined): string {
+function openInGitLabIcon(href: string | undefined): string {
+  const named = 'data-action="openInGitLab" aria-label="Open in GitLab" title="Open in GitLab"';
   return href === undefined
-    ? '<a class="btn" role="link" aria-disabled="true" data-action="openInGitLab">Open in GitLab</a>'
-    : `<a class="btn" href="${escapeHtml(href)}" data-action="openInGitLab">Open in GitLab</a>`;
+    ? `<a class="icon-btn" role="link" aria-disabled="true" ${named}>${OPEN_ICON}</a>`
+    : `<a class="icon-btn" href="${escapeHtml(href)}" ${named}>${OPEN_ICON}</a>`;
 }
+
+/** The text buttons of the error panel and banner. Their "Refreshing…" state comes from the page script, from the busy marker. */
+const REFRESH_BUTTON = '<button type="button" class="btn" data-action="refresh">Refresh</button>';
+
+/** A text link out to GitLab, for the error panel. `href` has already passed accountHref. */
+const openInGitLabButton = (href: string): string => `<a class="btn" href="${escapeHtml(href)}" data-action="openInGitLab">Open in GitLab</a>`;
 
 /** `<name>` as a link when `href` survived accountHref, plain text when it did not. `html` is already escaped. */
 const linkOrText = (href: string | undefined, html: string): string => (href === undefined ? html : `<a href="${escapeHtml(href)}">${html}</a>`);
@@ -1034,28 +1098,24 @@ function headerOf(state: OverviewState, detail: MergeRequestDetail): string {
   }
 
   const updated = state.lastUpdated ?? detail.fetchedAt;
-  const refreshing = state.refreshing;
   return (
+    '<div class="topline">' +
     `<p class="overline">${esc(overline)}</p>` +
-    '<div class="titlebar">' +
+    `<div class="toolbar">${refreshIconButton(state.refreshing ? 'busy' : 'idle')}${openInGitLabIcon(accountHref(mr.web_url, state.baseUrl))}</div>` +
+    '</div>' +
     `<h1 tabindex="-1" data-loaded="true">!${esc(mr.iid)} ${esc(mr.title)}</h1>` +
-    '<div class="toolbar">' +
-    `<span class="updated">Last updated ${esc(clock(updated))}</span>` +
-    refreshButton(refreshing ? 'Refreshing…' : 'Refresh', refreshing) +
-    openInGitLab(accountHref(mr.web_url, state.baseUrl)) +
-    '</div></div>' +
-    `<p class="meta">${metaLine}</p>`
+    `<div class="metarow"><p class="meta">${metaLine}</p><span class="updated">Last updated ${esc(clock(updated))}</span></div>`
   );
 }
 
-/** The header before there is anything to show: the iid and, unless the load failed, a toolbar with both buttons disabled. */
+/** The header before there is anything to show: the iid and, unless the load failed, a toolbar with both icon buttons disabled. */
 function placeholderHeader(state: OverviewState, withToolbar: boolean): string {
   return (
+    '<div class="topline">' +
     `<p class="overline">${esc(state.accountLabel)}</p>` +
-    '<div class="titlebar">' +
-    `<h1 tabindex="-1">!${esc(state.iid)}</h1>` +
-    (withToolbar ? `<div class="toolbar">${refreshButton('Refresh', true)}${openInGitLab(undefined)}</div>` : '') +
-    '</div>'
+    (withToolbar ? `<div class="toolbar">${refreshIconButton('disabled')}${openInGitLabIcon(undefined)}</div>` : '') +
+    '</div>' +
+    `<h1 tabindex="-1">!${esc(state.iid)}</h1>`
   );
 }
 
@@ -1082,7 +1142,7 @@ function errorPanel(state: OverviewState, error: LoadError): string {
   const view = ERROR_VIEW[error.kind] ?? ERROR_VIEW.other;
   // Open in GitLab needs a URL that survives accountHref; without one there is nowhere to go, so the button is left out.
   const webHref = view.openInGitLab ? accountHref(state.webUrl ?? '', state.baseUrl) : undefined;
-  const buttons = (view.updateToken ? UPDATE_TOKEN_BUTTON : '') + (view.refresh ? refreshButton('Refresh', false) : '') + (webHref === undefined ? '' : openInGitLab(webHref));
+  const buttons = (view.updateToken ? UPDATE_TOKEN_BUTTON : '') + (view.refresh ? REFRESH_BUTTON : '') + (webHref === undefined ? '' : openInGitLabButton(webHref));
   return (
     '<section class="notice" role="alert" data-section="error">' +
     `<h2 tabindex="-1"><span aria-hidden="true">⚠</span> Could not load !${esc(state.iid)}</h2>` +
@@ -1103,7 +1163,7 @@ function banner(state: OverviewState, detail: MergeRequestDetail, error: LoadErr
   return (
     '<div class="notice" role="alert" data-section="banner">' +
     `<p>Could not refresh: ${esc(error.message)} — showing data from ${esc(clock(at))}</p>` +
-    `<div class="actions">${error.kind === 'auth' ? UPDATE_TOKEN_BUTTON : ''}${refreshButton('Refresh', false)}</div>` +
+    `<div class="actions">${error.kind === 'auth' ? UPDATE_TOKEN_BUTTON : ''}${REFRESH_BUTTON}</div>` +
     '</div>'
   );
 }
