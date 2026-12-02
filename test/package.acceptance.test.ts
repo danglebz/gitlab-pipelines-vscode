@@ -430,9 +430,9 @@ test('AC-1: the package contains exactly the seven files (the six runtime files 
   assert.equal(listed.length, PACKAGED_FILES.length, `a file is listed twice: ${listed.join(', ')}`);
 });
 
-test('AC-2: the manifest is private and UNLICENSED, has the icon, points to the GitHub copy with exactly repository, bugs and homepage, and has no store fields', () => {
+test('AC-2: the manifest is private to npm and MIT-licensed (ADR 0013), has the icon, points to the GitHub copy with exactly repository, bugs and homepage, and has no store fields', () => {
   const manifest = readManifest();
-  assert.equal(manifest.license, 'UNLICENSED');
+  assert.equal(manifest.license, 'MIT');
   assert.equal(manifest.icon, 'media/icon.png');
   assert.equal(manifest.publisher, 'danglebz');
   assert.equal(manifest.private, true);
