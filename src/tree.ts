@@ -4,7 +4,7 @@ import type { Dashboard, ProjectEntry } from './dashboard.ts';
 import { errorMessage, type GlJob, type GlPipeline } from './gitlab.ts';
 import { getConfig, type StatusFilter } from './config.ts';
 import { aggregateStatus, isActive, sourceLabel, statusIcon, statusText } from './status.ts';
-import { daysUntil, formatDuration, prettyRef, timeAgo } from './util.ts';
+import { daysUntil, formatDuration, mergeRequestIidFromRef, prettyRef, timeAgo } from './util.ts';
 
 export const VIEW_ID = 'gitlabPipelines.dashboard';
 
@@ -64,15 +64,26 @@ export function matchesFilter(p: GlPipeline, filter: StatusFilter): boolean {
 /** "job;rw;manual;" — menus match flags with `viewItem =~ /;rw;/`. */
 const contextValue = (kind: string, flags: Array<string | false | undefined>) =>
   `${kind};${flags.filter((f): f is string => !!f).map((f) => `${f};`).join('')}`;
-const shortPath = (path: string) => path.split('/').slice(-2).join('/');
-const fmtDate = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-const info = (id: string, label: string, iconId: string, extra: Partial<InfoNode> = {}): InfoNode => ({
+export const shortPath = (path: string) => path.split('/').slice(-2).join('/');
+export const fmtDate = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+export const info = (id: string, label: string, iconId: string, extra: Partial<InfoNode> = {}): InfoNode => ({
   kind: 'info',
   id,
   label,
   icon: new vscode.ThemeIcon(iconId),
   ...extra,
 });
+
+/** The tree item for an info node; the Merge Requests view draws its info nodes through this too. */
+export function infoItem(node: InfoNode): vscode.TreeItem {
+  const item = new vscode.TreeItem(node.label, None);
+  item.id = `i:${node.id}`;
+  item.iconPath = node.icon;
+  item.description = node.description;
+  item.tooltip = node.tooltip;
+  item.command = node.command;
+  return item;
+}
 
 export class PipelineTree implements vscode.TreeDataProvider<Node>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<Node | undefined | void>();
@@ -162,15 +173,8 @@ export class PipelineTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
         return this.stageItem(node);
       case 'job':
         return this.jobItem(node);
-      case 'info': {
-        const item = new vscode.TreeItem(node.label, None);
-        item.id = `i:${node.id}`;
-        item.iconPath = node.icon;
-        item.description = node.description;
-        item.tooltip = node.tooltip;
-        item.command = node.command;
-        return item;
-      }
+      case 'info':
+        return infoItem(node);
     }
   }
 
@@ -250,6 +254,7 @@ export class PipelineTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
       this.canWrite(node.accountId) && 'rw',
       PIPELINE_RETRYABLE.has(p.status) && 'retryable',
       isActive(p.status) && 'cancelable',
+      mergeRequestIidFromRef(p.ref) !== undefined && 'mr',
     ]);
     return item;
   }

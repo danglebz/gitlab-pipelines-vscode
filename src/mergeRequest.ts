@@ -1,0 +1,273 @@
+// Merge request logic that needs no `vscode`: URL matching, the detail loader, tab keys.
+// Plain Node, like gitlab.ts, so tests and scripts can use it directly.
+
+import {
+  errorMessage,
+  normalizeBaseUrl,
+  projectPathFromWebUrl,
+  type GitLabClient,
+  type GlApprovals,
+  type GlCommit,
+  type GlJob,
+  type GlMergeRequest,
+  type GlMergeRequestDetail,
+  type GlPipelineDetail,
+  type GlUser,
+  type MergeRequestGroup,
+} from './gitlab.ts';
+
+/** A merge request by project id, or by `path_with_namespace` (not encoded; the client encodes it). */
+export interface MergeRequestRef {
+  project: number | string;
+  iid: number;
+}
+
+export interface AccountRef {
+  id: string;
+  baseUrl: string;
+}
+
+export interface UrlMatch {
+  accountId: string;
+  projectPath: string;
+}
+
+export interface MergeRequestUrl {
+  iid: number;
+  /** `URL.host` of the pasted URL: lower case, with the port unless it is the scheme's default. For messages only. */
+  host: string;
+  /** Accounts on the instance the URL points at. Empty: no account for that instance. */
+  candidates: UrlMatch[];
+}
+
+interface ParsedMergeRequestUrl {
+  iid: number;
+  host: string;
+  /** `<protocol>//<host><pathname>` of the parsed URL: what account base URLs are compared with. Never the raw input. */
+  canonical: string;
+  /** Index of the first `/-/` in `canonical`. */
+  dashAt: number;
+}
+
+/**
+ * The project path of a URL path segment run: percent-decoded once, then every `/` segment must be a real name.
+ * Undefined for a broken escape (`%E0%A4%A`), an empty string, an empty segment (`a//b`) or a `.` / `..` segment.
+ */
+function decodeProjectPath(encoded: string): string | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(encoded);
+  } catch {
+    return undefined; // URIError
+  }
+  return decoded.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..') ? decoded : undefined;
+}
+
+function parseMergeRequestUrl(input: string): ParsedMergeRequestUrl | undefined {
+  let u: URL;
+  try {
+    u = new URL(input.trim());
+  } catch {
+    return undefined;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
+  // With userinfo, the host a browser contacts is not the one the text starts with (`https://good@evil/…`).
+  if (u.username || u.password) return undefined;
+
+  const pathAt = u.pathname.indexOf('/-/');
+  if (pathAt < 0) return undefined;
+  const tail = /^merge_requests\/(\d+)(?:\/|$)/.exec(u.pathname.slice(pathAt + 3));
+  if (!tail) return undefined;
+  const iid = Number(tail[1]);
+  if (!Number.isSafeInteger(iid) || iid <= 0) return undefined;
+  // Whatever the base URL turns out to be, the part before `/-/` is a path of real names.
+  if (decodeProjectPath(u.pathname.slice(1, pathAt)) === undefined) return undefined;
+
+  const origin = `${u.protocol}//${u.host}`;
+  return { iid, host: u.host, canonical: `${origin}${u.pathname}`, dashAt: origin.length + pathAt };
+}
+
+/** True for an http(s) URL whose path contains `/<project path>/-/merge_requests/<digits>`, then the end, `/`, `?` or `#`. */
+export function isMergeRequestUrl(input: string): boolean {
+  return parseMergeRequestUrl(input) !== undefined;
+}
+
+/** undefined: not a merge request URL. candidates []: no account for that instance (host is for the message). */
+export function matchMergeRequestUrl(input: string, accounts: readonly AccountRef[]): MergeRequestUrl | undefined {
+  const parsed = parseMergeRequestUrl(input);
+  if (!parsed) return undefined;
+
+  // An account matches when the parsed URL starts with its base URL plus "/", so `gitlab.example.com.evil.example`,
+  // another port or scheme, and userinfo never match. Only the longest matching base URL counts; every account
+  // that has that base URL is a candidate.
+  let best: { length: number; candidates: UrlMatch[] } | undefined;
+  for (const account of accounts) {
+    let prefix: string;
+    try {
+      prefix = `${normalizeBaseUrl(account.baseUrl)}/`;
+    } catch {
+      continue; // an unusable base URL matches nothing
+    }
+    if (!parsed.canonical.startsWith(prefix)) continue;
+    const projectPath = parsed.dashAt >= prefix.length ? decodeProjectPath(parsed.canonical.slice(prefix.length, parsed.dashAt)) : undefined;
+    if (projectPath === undefined) continue;
+    if (!best || prefix.length > best.length) best = { length: prefix.length, candidates: [{ accountId: account.id, projectPath }] };
+    else if (prefix.length === best.length) best.candidates.push({ accountId: account.id, projectPath });
+  }
+  return { iid: parsed.iid, host: parsed.host, candidates: best?.candidates ?? [] };
+}
+
+/**
+ * URI handler: path must be "/mr" and the query must have `url`; returns that url, or undefined.
+ * `query` is `vscode.Uri.query`, which VS Code has already percent-decoded once, so the URL's own `?` and `&` arrive
+ * as they are. The `url` parameter starts the query or follows an `&`, and everything after its `url=`, up to the end,
+ * is the URL: not decoded again, not trimmed, not checked (the caller matches it with `matchMergeRequestUrl`).
+ */
+export function mergeRequestUrlFromUri(path: string, query: string): string | undefined {
+  if (path !== '/mr') return undefined;
+  return /(?:^|&)url=([\s\S]+)/.exec(query)?.[1];
+}
+
+export type MergeRequestDisplayState = 'open' | 'draft' | 'merged' | 'closed';
+
+/** `opened` and `locked` are open, or draft when flagged; `merged` stays; any other state reads as closed. */
+export function displayState(mr: GlMergeRequest): MergeRequestDisplayState {
+  if (isOpen(mr)) return mr.draft || mr.work_in_progress ? 'draft' : 'open';
+  return mr.state === 'merged' ? 'merged' : 'closed';
+}
+
+function isOpen(mr: GlMergeRequest): boolean {
+  return mr.state === 'opened' || mr.state === 'locked';
+}
+
+/**
+ * The key `mergeStatusLine` turns into text. `not_open` when the merge request is not opened or locked; else
+ * `detailed_merge_status`; without it (older instances), `draft_status` for a draft, `conflict` for `has_conflicts`
+ * or `cannot_be_merged`, `no_conflicts` for `can_be_merged`, and `unchecked` for anything else (spec §9.5).
+ */
+export function mergeStatusKey(mr: GlMergeRequestDetail): string {
+  if (!isOpen(mr)) return 'not_open';
+  const detailed: unknown = mr.detailed_merge_status;
+  if (typeof detailed === 'string' && detailed !== '') return detailed;
+  if (displayState(mr) === 'draft') return 'draft_status';
+  if (mr.has_conflicts === true) return 'conflict';
+  if (mr.merge_status === 'can_be_merged') return 'no_conflicts';
+  if (mr.merge_status === 'cannot_be_merged') return 'conflict';
+  return 'unchecked';
+}
+
+export interface MergeRequestDetail {
+  mr: GlMergeRequestDetail;
+  /** `projectPathFromWebUrl(mr.web_url, baseUrl)`, else `references.full` minus `!<iid>`, else the path asked for, else ''. */
+  projectPath: string;
+  /** `head_pipeline ?? pipeline`. */
+  pipeline: GlPipelineDetail | undefined;
+  /** Empty, with no request, when there is no pipeline. */
+  jobs: GlJob[];
+  jobsError?: string;
+  commits: GlCommit[];
+  moreCommits: boolean;
+  commitsError?: string;
+  /** Undefined when the approvals could not be read. */
+  approvedBy: GlUser[] | undefined;
+  /** Ms epoch of the load. */
+  fetchedAt: number;
+}
+
+function projectPathOf(client: GitLabClient, mr: GlMergeRequestDetail, ref: MergeRequestRef): string {
+  const fromWebUrl = projectPathFromWebUrl(mr.web_url, client.baseUrl);
+  if (fromWebUrl) return fromWebUrl;
+  const fromReferences = /^(.+)!\d+$/.exec(mr.references?.full ?? '')?.[1];
+  if (fromReferences) return fromReferences;
+  return typeof ref.project === 'string' ? ref.project : '';
+}
+
+/** Commits shown on the page: the most recent 20, with `moreCommits` when GitLab says there are more (R2). */
+const COMMITS_SHOWN = 20;
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** The outcome of one part of the load. A part that fails (or throws) must not take the others down with it. */
+async function settle<T>(part: () => Promise<T>): Promise<Settled<T>> {
+  try {
+    return { ok: true, value: await part() };
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) };
+  }
+}
+
+/** The project the pipeline ran in (a fork's merge request has its pipeline there), else the merge request's own. */
+function pipelineProjectId(pipeline: GlPipelineDetail, mr: GlMergeRequestDetail): number {
+  return Number.isSafeInteger(pipeline.project_id) && pipeline.project_id > 0 ? pipeline.project_id : mr.project_id;
+}
+
+/**
+ * The merge request first (its errors reject), then commits, approvals and jobs in parallel. A failure of commits
+ * or jobs becomes `commitsError` or `jobsError` and the rest still loads. Approvals are best effort (R10): when they
+ * cannot be read `approvedBy` is undefined, with no message. With no pipeline there is no jobs request.
+ */
+export async function loadMergeRequestDetail(client: GitLabClient, ref: MergeRequestRef): Promise<MergeRequestDetail> {
+  const mr = await client.getMergeRequest(ref.project, ref.iid);
+  const pipeline = mr.head_pipeline ?? mr.pipeline ?? undefined;
+
+  const [commits, approvals, jobs] = await Promise.all([
+    settle(() => client.listMergeRequestCommits(ref.project, ref.iid, COMMITS_SHOWN)),
+    settle(() => client.getMergeRequestApprovals(ref.project, ref.iid)),
+    pipeline ? settle(() => client.listPipelineJobs(pipelineProjectId(pipeline, mr), pipeline.id)) : undefined,
+  ]);
+
+  const detail: MergeRequestDetail = {
+    mr,
+    projectPath: projectPathOf(client, mr, ref),
+    pipeline,
+    jobs: [],
+    commits: [],
+    moreCommits: false,
+    approvedBy: approvals.ok ? approvedUsers(approvals.value) : undefined,
+    fetchedAt: Date.now(),
+  };
+  if (commits.ok) {
+    detail.commits = commits.value.items;
+    detail.moreCommits = commits.value.more;
+  } else {
+    detail.commitsError = commits.error;
+  }
+  if (jobs?.ok) detail.jobs = jobs.value;
+  else if (jobs) detail.jobsError = jobs.error;
+  return detail;
+}
+
+/** The users in `approved_by`, in GitLab's order; an entry without a user object is skipped. */
+function approvedUsers(approvals: GlApprovals | undefined): GlUser[] | undefined {
+  if (!approvals) return undefined;
+  return approvals.approved_by.flatMap((entry) => (typeof entry?.user === 'object' && entry.user !== null ? [entry.user] : []));
+}
+
+/**
+ * "See all in GitLab" for a group (R8): the instance's merge request dashboard, open merge requests only, filtered
+ * by the user as reviewer, assignee or author. A sub-path install keeps its sub-path. Throws for an empty username
+ * or an unknown group, because the link would otherwise open an unfiltered dashboard.
+ */
+export function dashboardUrl(baseUrl: string, group: MergeRequestGroup, username: string): string {
+  if (!username.trim()) throw new RangeError('A username must not be empty');
+  let filter: string;
+  switch (group) {
+    case 'review_requested':
+      filter = 'reviewer_username';
+      break;
+    case 'assigned':
+      filter = 'assignee_username';
+      break;
+    case 'created':
+      filter = 'author_username';
+      break;
+    default:
+      throw new RangeError(`Unknown merge request group: ${String(group)}`);
+  }
+  return `${normalizeBaseUrl(baseUrl)}/dashboard/merge_requests?state=opened&${filter}=${encodeURIComponent(username)}`;
+}
+
+/** One overview tab per merge request: the same key whichever way it was opened. */
+export function overviewKey(accountId: string, projectId: number, iid: number): string {
+  return `${accountId}:${projectId}:${iid}`;
+}

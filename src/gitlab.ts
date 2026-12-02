@@ -64,14 +64,91 @@ export interface GlTokenInfo {
   expires_at: string | null;
 }
 
+export interface GlMergeRequest {
+  id: number;
+  iid: number;
+  project_id: number;
+  title: string;
+  /** 'opened' | 'closed' | 'merged' | 'locked' */
+  state: string;
+  draft?: boolean;
+  work_in_progress?: boolean;
+  author: GlUser;
+  source_branch: string;
+  target_branch: string;
+  created_at: string;
+  updated_at: string;
+  web_url: string;
+  references?: { short: string; relative: string; full: string };
+  user_notes_count?: number;
+  has_conflicts?: boolean;
+  merge_status?: string;
+  detailed_merge_status?: string;
+}
+
+export interface GlMilestone {
+  id: number;
+  title: string;
+  web_url?: string;
+}
+
+export interface GlMergeRequestDetail extends GlMergeRequest {
+  /** Present with `render_html=true`. */
+  title_html?: string;
+  description?: string | null;
+  description_html?: string | null;
+  source_project_id?: number;
+  sha?: string;
+  head_pipeline?: GlPipelineDetail | null;
+  /** Older instances. */
+  pipeline?: GlPipelineDetail | null;
+  reviewers?: GlUser[];
+  assignees?: GlUser[];
+  labels?: string[];
+  milestone?: GlMilestone | null;
+  merged_at?: string | null;
+  closed_at?: string | null;
+}
+
+export interface GlCommit {
+  id: string;
+  short_id: string;
+  title: string;
+  author_name: string;
+  authored_date?: string;
+  created_at: string;
+  web_url?: string;
+}
+
+export interface GlApprovals {
+  approved?: boolean;
+  approved_by: Array<{ user: GlUser }>;
+}
+
+export type MergeRequestGroup = 'review_requested' | 'assigned' | 'created';
+
+export interface Page<T> {
+  items: T[];
+  more: boolean;
+}
+
 type Query = Record<string, string | number | boolean | string[] | undefined>;
+
+/**
+ * http: GitLab answered with an error status. network: no usable answer (DNS, refused, TLS, timeout, connection lost).
+ * notJson: a 2xx that is not JSON (a login page, a proxy). unreadable: JSON content type, body does not parse.
+ * redirect: a redirect the client refuses to follow.
+ */
+export type GitLabErrorKind = 'http' | 'network' | 'notJson' | 'unreadable' | 'redirect';
 
 export class GitLabError extends Error {
   readonly status: number | undefined;
-  constructor(message: string, status: number | undefined) {
+  readonly kind: GitLabErrorKind;
+  constructor(message: string, status: number | undefined, kind?: GitLabErrorKind) {
     super(message);
     this.name = 'GitLabError';
     this.status = status;
+    this.kind = kind ?? (status === undefined ? 'network' : 'http');
   }
 }
 
@@ -145,6 +222,25 @@ async function readDetail(res: Response): Promise<string> {
   }
 }
 
+/** `<p>` of the project routes: a numeric id as it is, a path as one encoded segment (`acme%2Fsub%2Fapi`). Throws before any request. */
+function projectSegment(project: number | string): string {
+  if (typeof project === 'number') {
+    if (!Number.isSafeInteger(project) || project <= 0) throw new RangeError('A project id must be a positive integer');
+    return String(project);
+  }
+  if (!project.trim()) throw new RangeError('A project path must not be empty');
+  return encodeURIComponent(project);
+}
+
+function mergeRequestIid(iid: number): number {
+  if (!Number.isSafeInteger(iid) || iid <= 0) throw new RangeError('A merge request iid must be a positive integer');
+  return iid;
+}
+
+function pageSize(perPage: number): number {
+  if (!Number.isSafeInteger(perPage) || perPage <= 0) throw new RangeError('A page size must be a positive integer');
+  return perPage;
+}
 export class GitLabClient {
   readonly baseUrl: string;
   readonly #token: string;
@@ -184,9 +280,24 @@ export class GitLabClient {
       throw new GitLabError(
         `Expected JSON but got ${type || 'no content type'} — the URL may not be GitLab, or SSO / Cloudflare Access is in the way`,
         res.status,
+        'notJson',
       );
     }
-    return { data: (await res.json()) as T, res };
+    try {
+      return { data: (await res.json()) as T, res };
+    } catch (e) {
+      // A body that does not parse is "unreadable". Anything else (timeout, connection lost mid-body) is a transport failure.
+      if (e instanceof SyntaxError) throw new GitLabError('GitLab sent a response that could not be read', res.status, 'unreadable');
+      throw new GitLabError(networkMessage(e, new URL(res.url || this.baseUrl).host), undefined, 'network');
+    }
+  }
+
+  /** One page of a list. `more` is true when GitLab sends a non-empty `x-next-page`. */
+  async #page<T>(path: string, query: Query): Promise<Page<T>> {
+    const { data, res } = await this.#json<unknown>('GET', path, query);
+    // A 2xx JSON body that is not a list (a proxy, an API change) cannot be shown as one.
+    if (!Array.isArray(data)) throw new GitLabError('GitLab sent a response that could not be read', res.status, 'unreadable');
+    return { items: data as T[], more: !!res.headers.get('x-next-page') };
   }
 
   async getUser(): Promise<GlUser> {
@@ -256,6 +367,53 @@ export class GitLabClient {
     } catch (e) {
       if (e instanceof GitLabError && e.status === 404) return '';
       throw e;
+    }
+  }
+
+  /**
+   * The user's open merge requests of one group, most recently updated first (spec §7.2). `more` is true when GitLab
+   * has a next page. "Me" is the token's user for `assigned` and `created`, so `username` is only sent for
+   * `review_requested` (`reviewer_username` works on older instances, unlike `scope=reviews_for_me`).
+   */
+  async listMyMergeRequests(group: MergeRequestGroup, username: string, perPage = 20): Promise<Page<GlMergeRequest>> {
+    const rest = { state: 'opened', order_by: 'updated_at', sort: 'desc', per_page: pageSize(perPage) };
+    switch (group) {
+      case 'review_requested':
+        if (!username.trim()) throw new RangeError('A username must not be empty');
+        return this.#page('merge_requests', { scope: 'all', reviewer_username: username, ...rest });
+      case 'assigned':
+        return this.#page('merge_requests', { scope: 'assigned_to_me', ...rest });
+      case 'created':
+        return this.#page('merge_requests', { scope: 'created_by_me', ...rest });
+      default:
+        throw new RangeError(`Unknown merge request group: ${String(group)}`);
+    }
+  }
+
+  /** `render_html=true` adds `title_html` and `description_html`. */
+  async getMergeRequest(project: number | string, iid: number): Promise<GlMergeRequestDetail> {
+    const path = `projects/${projectSegment(project)}/merge_requests/${mergeRequestIid(iid)}`;
+    return (await this.#json<GlMergeRequestDetail>('GET', path, { render_html: true })).data;
+  }
+
+  /** One page of the commits of a merge request, newest first (GitLab's order). `more` is true when there is a next page. */
+  async listMergeRequestCommits(project: number | string, iid: number, perPage = 20): Promise<Page<GlCommit>> {
+    const path = `projects/${projectSegment(project)}/merge_requests/${mergeRequestIid(iid)}/commits`;
+    return this.#page<GlCommit>(path, { per_page: pageSize(perPage), page: 1 });
+  }
+
+  /**
+   * Best effort (R10): `undefined` for any failure of the request (no access, an older instance, a login page, a
+   * redirect, no connection) and for a body without an `approved_by` list. A bad project or iid still throws, before
+   * any request, like the other methods.
+   */
+  async getMergeRequestApprovals(project: number | string, iid: number): Promise<GlApprovals | undefined> {
+    const path = `projects/${projectSegment(project)}/merge_requests/${mergeRequestIid(iid)}/approvals`;
+    try {
+      const { data } = await this.#json<Partial<GlApprovals> | null>('GET', path);
+      return data && Array.isArray(data.approved_by) ? (data as GlApprovals) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
