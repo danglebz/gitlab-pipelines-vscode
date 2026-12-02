@@ -1,11 +1,19 @@
 {
   "name": "gitlab-pipelines-multi",
   "displayName": "GitLab Pipelines (Multi-Instance)",
-  "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, and failure notifications",
+  "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications",
   "version": "0.2.5",
-  "publisher": "dabz",
+  "publisher": "danglebz",
   "private": true,
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/danglebz/gitlab-pipelines-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/danglebz/gitlab-pipelines-vscode/issues"
+  },
+  "homepage": "https://github.com/danglebz/gitlab-pipelines-vscode#readme",
   "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.90.0",
@@ -27,7 +35,8 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onUri"
   ],
   "contributes": {
     "viewsContainers": {
@@ -46,6 +55,12 @@
           "name": "Pipelines",
           "icon": "media/pipeline.svg",
           "contextualTitle": "GitLab Pipelines"
+        },
+        {
+          "id": "gitlabPipelines.mergeRequests",
+          "name": "Merge Requests",
+          "icon": "media/pipeline.svg",
+          "contextualTitle": "GitLab Pipelines"
         }
       ]
     },
@@ -53,6 +68,11 @@
       {
         "view": "gitlabPipelines.dashboard",
         "contents": "No GitLab accounts yet.\n[Add Account](command:gitlabPipelines.addAccount)\nUse a Personal Access Token for each instance — scope `read_api` = view only, `api` = can also retry / cancel / play.",
+        "when": "!gitlabPipelines.hasAccounts"
+      },
+      {
+        "view": "gitlabPipelines.mergeRequests",
+        "contents": "No GitLab accounts yet.\n[Add Account](command:gitlabPipelines.addAccount)\nA token with `read_api` is enough to view merge requests.",
         "when": "!gitlabPipelines.hasAccounts"
       }
     ],
@@ -172,6 +192,18 @@
         "icon": "$(link-external)"
       },
       {
+        "command": "gitlabPipelines.openMergeRequest",
+        "title": "Open Merge Request",
+        "category": "GitLab Pipelines",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "gitlabPipelines.mr.refresh",
+        "title": "Refresh Merge Requests",
+        "category": "GitLab Pipelines",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "gitlabPipelines.openSettings",
         "title": "Settings",
         "category": "GitLab Pipelines",
@@ -214,6 +246,26 @@
           "command": "gitlabPipelines.openSettings",
           "when": "view == gitlabPipelines.dashboard",
           "group": "2_settings@1"
+        },
+        {
+          "command": "gitlabPipelines.openMergeRequest",
+          "when": "view == gitlabPipelines.mergeRequests",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitlabPipelines.mr.refresh",
+          "when": "view == gitlabPipelines.mergeRequests",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gitlabPipelines.addAccount",
+          "when": "view == gitlabPipelines.mergeRequests",
+          "group": "1_accounts@1"
+        },
+        {
+          "command": "gitlabPipelines.openSettings",
+          "when": "view == gitlabPipelines.mergeRequests",
+          "group": "2_settings@1"
         }
       ],
       "view/item/context": [
@@ -241,6 +293,11 @@
           "command": "gitlabPipelines.cancelPipeline",
           "when": "view == gitlabPipelines.dashboard && viewItem =~ /^pipeline;/ && viewItem =~ /;rw;/ && viewItem =~ /;cancelable;/",
           "group": "inline@2"
+        },
+        {
+          "command": "gitlabPipelines.openMergeRequest",
+          "when": "view == gitlabPipelines.dashboard && viewItem =~ /^pipeline;/ && viewItem =~ /;mr;/",
+          "group": "inline@5"
         },
         {
           "command": "gitlabPipelines.openInBrowser",
@@ -301,6 +358,26 @@
           "command": "gitlabPipelines.removeAccount",
           "when": "view == gitlabPipelines.dashboard && viewItem =~ /^account;/",
           "group": "9_remove@1"
+        },
+        {
+          "command": "gitlabPipelines.openMergeRequest",
+          "when": "view == gitlabPipelines.dashboard && viewItem =~ /^pipeline;/ && viewItem =~ /;mr;/",
+          "group": "1_open@3"
+        },
+        {
+          "command": "gitlabPipelines.openInBrowser",
+          "when": "view == gitlabPipelines.mergeRequests && viewItem =~ /^mr;/",
+          "group": "inline@9"
+        },
+        {
+          "command": "gitlabPipelines.openMergeRequest",
+          "when": "view == gitlabPipelines.mergeRequests && viewItem =~ /^mr;/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "gitlabPipelines.openInBrowser",
+          "when": "view == gitlabPipelines.mergeRequests && viewItem =~ /^(mr|mrgroup);/",
+          "group": "1_open@2"
         }
       ],
       "editor/title": [
@@ -377,7 +454,7 @@
           "type": "number",
           "default": 30,
           "minimum": 10,
-          "description": "How often to refresh pipeline status, in seconds (minimum 10)."
+          "description": "How often to refresh pipelines and merge requests, in seconds (minimum 10)."
         },
         "gitlabPipelines.maxProjectsPerAccount": {
           "type": "number",
@@ -468,7 +545,7 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.ts",
-    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -483,12 +560,14 @@
     "@semantic-release/git": "^11.0.1",
     "@semantic-release/gitlab": "^13.3.5",
     "@types/node": "^22.20.5",
+    "@types/sanitize-html": "^2.16.2",
     "@types/vscode": "1.90.0",
     "@vscode/vsce": "^4.1.1",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "esbuild": "^0.28.2",
     "oxlint": "^1.95.0",
     "oxlint-tsgolint": "^7.0.2008",
+    "sanitize-html": "^2.18.2",
     "semantic-release": "^25.0.9",
     "typescript": "^7.0.2"
   }

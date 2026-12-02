@@ -1,8 +1,9 @@
 // Read-only smoke test of the API client + log formatter against a real GitLab.
 //   GITLAB_URL=https://gitlab.example.com GITLAB_TOKEN=glpat-… pnpm smoke
 // Only GET requests are made.
-import { GitLabClient, mapLimit } from '../src/gitlab.ts';
+import { GitLabClient, mapLimit, type MergeRequestGroup } from '../src/gitlab.ts';
 import { formatTrace } from '../src/logFormat.ts';
+import { displayState, loadMergeRequestDetail, mergeStatusKey } from '../src/mergeRequest.ts';
 
 const url = process.env.GITLAB_URL;
 const token = process.env.GITLAB_TOKEN;
@@ -43,4 +44,24 @@ if (first) {
     const leftovers = lines.filter((l) => /\x1b|section_(start|end):|^\d{4}-\d{2}-\d{2}T\S+Z [0-9a-f]{2}[OE]/.test(l));
     console.log(`lines still containing ANSI / markers / timestamps: ${leftovers.length}`);
   }
+}
+
+// Merge requests: the three groups of the Merge Requests view, then what the overview loads for the first merge request found.
+// Prints counts and keys only, never the token. Every request here is a GET.
+const groups: MergeRequestGroup[] = ['review_requested', 'assigned', 'created'];
+const pages = await Promise.all(groups.map((g) => c.listMyMergeRequests(g, user.username)));
+console.log(`merge requests: ${groups.map((g, i) => `${g} ${pages[i].items.length}${pages[i].more ? '+' : ''}`).join(', ')}`);
+
+const firstMergeRequest = pages.flatMap((page) => page.items)[0];
+if (firstMergeRequest) {
+  const d = await loadMergeRequestDetail(c, { project: firstMergeRequest.project_id, iid: firstMergeRequest.iid });
+  const approvals = d.approvedBy ? `${d.approvedBy.length} approved` : 'approvals unreadable';
+  console.log(
+    `detail of ${d.projectPath}!${d.mr.iid}: ${displayState(d.mr)}, merge status ${mergeStatusKey(d.mr)}, ` +
+      `pipeline ${d.pipeline?.status ?? 'none'}, ${d.jobs.length} jobs, ${d.commits.length}${d.moreCommits ? '+' : ''} commits, ${approvals}`,
+  );
+  if (d.commitsError) console.log(`  commits could not be loaded: ${d.commitsError}`);
+  if (d.jobsError) console.log(`  jobs could not be loaded: ${d.jobsError}`);
+} else {
+  console.log('no merge request found for this user');
 }

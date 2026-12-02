@@ -39,7 +39,7 @@
     {
       // These modules run in plain Node (pnpm test, pnpm smoke), so they must not reach vscode,
       // directly or through another src module.
-      "files": ["src/gitlab.ts", "src/logFormat.ts", "src/util.ts", "src/leader.ts"],
+      "files": ["src/gitlab.ts", "src/logFormat.ts", "src/util.ts", "src/leader.ts", "src/mergeRequest.ts", "src/mrPage.ts", "src/pipelineStatus.ts"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -47,8 +47,8 @@
             "paths": [{ "name": "vscode", "message": "This module runs in plain Node (pnpm test, pnpm smoke). Keep vscode out of it." }],
             "patterns": [
               {
-                "group": ["./*", "../*", "!./gitlab.ts", "!./logFormat.ts", "!./util.ts", "!./leader.ts"],
-                "message": "This module runs in plain Node. Import only gitlab.ts, logFormat.ts, util.ts or leader.ts from src."
+                "group": ["./**", "../**", "!./gitlab.ts", "!./logFormat.ts", "!./util.ts", "!./leader.ts", "!./mergeRequest.ts", "!./mrPage.ts", "!./pipelineStatus.ts"],
+                "message": "This module runs in plain Node. Import only gitlab.ts, logFormat.ts, util.ts, leader.ts, mergeRequest.ts, mrPage.ts or pipelineStatus.ts from src."
               }
             ]
           }

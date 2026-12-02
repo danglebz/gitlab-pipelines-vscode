@@ -1,6 +1,8 @@
 // Acceptance tests for the private .vsix package: what `vsce` puts in it, what the manifest says,
 // and what the README and CHANGELOG say (AC-1, AC-2, AC-4, AC-6..AC-8, review focus RF-1, RF-2, RF-4, RF-5).
 // The extension is not published anywhere; it ships as a `.vsix` built with `pnpm package`.
+// Since 2026-12-02 (ADR 0008, which supersedes ADR 0001) the public GitHub copy is the extension's home: the manifest has
+// `repository`, `bugs` and `homepage` on github.com, `LICENSE.md` ships, and the package script no longer skips vsce's checks.
 // A packaging run (`pnpm package`) is checked by hand and is not part of `pnpm test`.
 //
 // Seams:
@@ -29,11 +31,12 @@ const ROOT = resolve(import.meta.dirname, '..');
 // Spec literals
 // ---------------------------------------------------------------------------------------------
 
-/** AC-1: the exact set of files that ship. */
+/** AC-1: the exact set of files that ship: the original six plus LICENSE.md (ADR 0008, "the package now has seven files"). */
 const PACKAGED_FILES = [
   'package.json',
   'README.md',
   'CHANGELOG.md',
+  'LICENSE.md',
   'dist/extension.js',
   'media/pipeline.svg',
   'media/icon.png',
@@ -46,8 +49,16 @@ const AFFILIATION_NOTICE = 'Not affiliated with or endorsed by GitLab Inc.';
 const EXCLUDE_PROJECTS_DESCRIPTION =
   'Project or namespace paths to hide, e.g. `acme/sandbox` (hides the whole namespace too) or `product/*-legacy` (`*` wildcard).';
 
-/** RF-2: the package script, exact text. The production build runs first; the license check is skipped because the extension is UNLICENSED. */
-const PACKAGE_SCRIPT = 'node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository --skip-license';
+/**
+ * RF-2: the package script, exact text (ADR 0008). The production build runs first. The repository and licence checks are no longer
+ * skipped: `repository` is set and LICENSE.md ships, so vsce has nothing to ask.
+ */
+const PACKAGE_SCRIPT = 'node esbuild.mjs --production && vsce package --no-dependencies';
+
+/** AC-2: the public home, exact values (ADR 0008). The GitHub copy, never the internal GitLab host. */
+const REPOSITORY = { type: 'git', url: 'https://github.com/danglebz/gitlab-pipelines-vscode.git' };
+const BUGS = { url: 'https://github.com/danglebz/gitlab-pipelines-vscode/issues' };
+const HOMEPAGE = 'https://github.com/danglebz/gitlab-pipelines-vscode#readme';
 
 // ---------------------------------------------------------------------------------------------
 // S1: manifest
@@ -59,6 +70,9 @@ interface Manifest {
   icon?: unknown;
   publisher?: unknown;
   private?: unknown;
+  repository?: unknown;
+  bugs?: unknown;
+  homepage?: unknown;
   scripts?: Record<string, string>;
   contributes?: {
     configuration?: { properties?: Record<string, { markdownDescription?: string }> };
@@ -288,21 +302,27 @@ function originHost(): string | undefined {
 // Acceptance criteria
 // ---------------------------------------------------------------------------------------------
 
-test('AC-1: the package contains exactly the six runtime files, no more and no fewer', () => {
+test('AC-1: the package contains exactly the seven files (the six runtime files and LICENSE.md), no more and no fewer', () => {
   const listed = packagedFiles();
   const missing = PACKAGED_FILES.filter((file) => !listed.includes(file));
   const unexpected = listed.filter((file) => !PACKAGED_FILES.includes(file));
   assert.deepEqual({ missing, unexpected }, { missing: [], unexpected: [] });
+  assert.equal(PACKAGED_FILES.length, 7, 'the expected list is the seven files of ADR 0008');
   assert.equal(listed.length, PACKAGED_FILES.length, `a file is listed twice: ${listed.join(', ')}`);
 });
 
-test('AC-2: the manifest is private and UNLICENSED, has the icon, and no store or repository fields', () => {
+test('AC-2: the manifest is private and UNLICENSED, has the icon, points to the GitHub copy with exactly repository, bugs and homepage, and has no store fields', () => {
   const manifest = readManifest();
   assert.equal(manifest.license, 'UNLICENSED');
   assert.equal(manifest.icon, 'media/icon.png');
-  assert.equal(manifest.publisher, 'dabz');
+  assert.equal(manifest.publisher, 'danglebz');
   assert.equal(manifest.private, true);
-  for (const key of ['preview', 'galleryBanner', 'repository', 'bugs', 'homepage']) {
+  // ADR 0008: the public home is the GitHub copy. Exact values: no other host, no `directory`, no extra key.
+  assert.deepEqual(manifest.repository, REPOSITORY);
+  assert.deepEqual(manifest.bugs, BUGS);
+  assert.equal(manifest.homepage, HOMEPAGE);
+  // Marketplace gallery fields stay out: the extension has no listing.
+  for (const key of ['preview', 'galleryBanner', 'badges', 'qna', 'sponsor', 'pricing']) {
     assert.equal(Object.hasOwn(manifest, key), false, `package.json must not have a "${key}" field`);
   }
   const scripts = manifest.scripts ?? {};
@@ -377,6 +397,32 @@ test('AC-6: no packaged file contains the host of the git origin remote', (t) =>
   // The host is not printed: the failure message lists file names only.
   const offenders = packagedFiles().filter((file) => readFileSync(join(ROOT, file)).toString('latin1').toLowerCase().includes(host));
   assert.deepEqual(offenders, [], 'these packaged files contain the host of the origin remote');
+});
+
+test('AC-6: the shipped LICENSE.md is in the package and names no internal hostname, home path or company', () => {
+  assert.ok(packagedFiles().includes('LICENSE.md'), 'LICENSE.md must ship (ADR 0008)');
+  const text = readFileSync(join(ROOT, 'LICENSE.md')).toString('latin1');
+  assert.doesNotMatch(text, /example-corp/i, 'LICENSE.md names the company');
+  assert.equal(text.includes('/Users/'), false, 'LICENSE.md has a local home path');
+  // Any host a URL in the licence names must be the public GitHub copy.
+  const hosts = [...text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/@]*@)?([^\s/:?#)>\]"'`]+)/gi)].map((match) => match[1].toLowerCase());
+  assert.deepEqual(hosts.filter((host) => host !== 'github.com'), [], 'LICENSE.md mentions a host other than github.com');
+  // The origin remote's host, when there is one (not printed, so a failure names no host).
+  const host = originHost();
+  if (host !== undefined) assert.equal(text.toLowerCase().includes(host), false, 'LICENSE.md contains the host of the origin remote');
+});
+
+test('AC-6: the three public-home fields in package.json name only github.com, never the host of the origin remote', () => {
+  const manifest = readManifest();
+  const urls = [(manifest.repository as { url?: string } | undefined)?.url, (manifest.bugs as { url?: string } | undefined)?.url, manifest.homepage];
+  assert.equal(urls.length, 3);
+  for (const url of urls) {
+    assert.equal(typeof url, 'string');
+    assert.equal(new URL(url as string).hostname, 'github.com');
+    assert.equal(new URL(url as string).protocol, 'https:');
+  }
+  const host = originHost();
+  if (host !== undefined) assert.equal(urls.some((url) => (url as string).toLowerCase().includes(host)), false, 'a public-home field holds the host of the origin remote');
 });
 
 test('AC-6: the excludeProjects setting description uses the acme example', () => {
@@ -478,6 +524,14 @@ test('RF-1: nothing private ships: no src, tests, docs, .team, CLAUDE.md, DESIGN
 
 test('RF-2: the package script always rebuilds for production first, so a dev bundle from pnpm watch never ships', () => {
   assert.equal(script('package'), PACKAGE_SCRIPT);
+});
+
+test('RF-2: vsce package has nothing to ask: the script skips no check, the manifest has a repository and LICENSE.md ships (ADR 0008)', () => {
+  const command = script('package');
+  assert.doesNotMatch(command, /--allow-missing-repository|--skip-license|--allow-star-activation|--allow-unused-files-pattern|(^|\s)(-y|--yes)(\s|$)/);
+  assert.equal(typeof (readManifest().repository as { url?: unknown } | undefined)?.url, 'string', 'no repository: vsce warns, and asks "Do you want to continue? [y/N]" in a terminal');
+  assert.ok(existsSync(join(ROOT, 'LICENSE.md')), 'no LICENSE.md next to package.json: vsce warns, and asks "Do you want to continue? [y/N]" in a terminal');
+  assert.ok(packagedFiles().includes('LICENSE.md'), 'LICENSE.md is not in the package list: vsce warns, and asks "Do you want to continue? [y/N]" in a terminal');
 });
 
 test('RF-4: a version bump comes with a CHANGELOG entry for that version', () => {

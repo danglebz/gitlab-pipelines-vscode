@@ -28,10 +28,43 @@ export function daysUntil(iso: string | null | undefined, now = Date.now()): num
   return Number.isNaN(ms) ? undefined : Math.floor((ms - now) / 86_400_000);
 }
 
+/** The refs GitLab gives merge-request pipelines; group 1 is the iid. */
+const MERGE_REQUEST_REF = /^refs\/merge-requests\/(\d+)\/(?:head|merge|train)$/;
+
 /** "refs/merge-requests/510/head" -> "!510" (merge-request pipelines); other refs unchanged. */
 export function prettyRef(ref: string): string {
-  const m = /^refs\/merge-requests\/(\d+)\/(?:head|merge|train)$/.exec(ref);
+  const m = MERGE_REQUEST_REF.exec(ref);
   return m ? `!${m[1]}` : ref;
+}
+
+/**
+ * "refs/merge-requests/510/head" (also /merge, /train) -> 510; anything else -> undefined.
+ * The refs are the ones `prettyRef` shows as `!510`. An iid that is not a positive safe integer (0, or too long
+ * for a number) is also undefined, because the merge request requests refuse it.
+ */
+export function mergeRequestIidFromRef(ref: string): number | undefined {
+  const digits = MERGE_REQUEST_REF.exec(ref)?.[1];
+  if (digits === undefined) return undefined;
+  const iid = Number(digits);
+  return Number.isSafeInteger(iid) && iid > 0 ? iid : undefined;
+}
+
+/**
+ * Breaks the Markdown link syntax in text that goes into a notification (`showErrorMessage` and friends), where
+ * `[label](command:…)` is a clickable link that runs a command. Server and user text (an error body, a title, a
+ * branch name) can contain one. Only spaces are inserted, so the text stays readable:
+ * - `[label](target)` and `![alt](target)` become `[label] (target)`, because the `(` must follow the `]` at once;
+ * - a link reference definition at the start of a line, `[label]: target`, becomes `[label] : target`;
+ * - an autolink `<scheme:…>` becomes `< scheme:…>`.
+ * Plain URLs and other brackets or parentheses are left alone. Apply it to the complete message, after any text
+ * has been put together, so a `]` at the end of one part cannot meet a `(` at the start of the next.
+ */
+export function neutralizeLinks(text: string): string {
+  return text
+    .replace(/\]\(/g, '] (')
+    // The label is capped at 999 characters (the CommonMark limit), which also keeps the scan linear.
+    .replace(/^([ \t]{0,3}\[(?:[^\]\\]|\\[\s\S]){0,999}\]):/gm, '$1 :')
+    .replace(/<(?=[a-z][a-z0-9+.-]{1,31}:)/gi, '< ');
 }
 
 const escapeRe =(s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

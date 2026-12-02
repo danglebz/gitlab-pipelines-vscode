@@ -8,10 +8,10 @@
   - `test/*.test.ts`: owned by whoever owns the module under test (today all backend: logFormat, util, gitlab)
   - qa: `test/*.acceptance.test.ts`, `scripts/smoke.ts` and future e2e tests (acceptance and e2e tests; unit tests belong to the owner of the code next to them)
   - sre: `Makefile`, `release.config.mjs`, `commitlint.config.mjs`, `.gitlab-ci.yml`, `esbuild.mjs`, `tsconfig.json`, `.vscodeignore`, `.oxlintrc.json`, `.nvmrc`, `.vscode/**`, `pnpm-lock.yaml`, `package.json` (`scripts`, `engines`, `devDependencies`, manifest metadata)
-  - tech-writer: `README.md`, `CHANGELOG.md`, `docs/adr/**`
+  - tech-writer: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `docs/adr/**`
 - CI: `.gitlab-ci.yml` (no Auto DevOps): `typecheck`, `lint`, `test`, `commitlint` (branches only), `semgrep-sast` and `secret_detection` in stage `test`, then `package`, which keeps the `.vsix` as an artifact for 30 days, then `release` (main only; needs the masked, protected CI/CD variable `GITLAB_TOKEN`, a Maintainer project access token with `api` and `write_repository`). Jobs run on `node:24-bookworm` with pnpm via corepack; the instance sets `CODE_QUALITY_DISABLED=true`
 - Environments: local Extension Development Host (F5) · staging — · prod a private `.vsix` from `pnpm package`, installed with `code --install-extension` (not published to the VS Code Marketplace; prod changes need human approval)
-- Docs live in: `README.md` (features, settings table, development, releasing, code layout) · `CHANGELOG.md` · specs in `docs/specs/`
+- Docs live in: `README.md` (the user guide, shown as the extension's Details page: features, install, accounts, settings table, limitations) · `CONTRIBUTING.md` (development, code layout, commits and releases, CI) · `CHANGELOG.md` · specs in `docs/specs/`
 - Glossary: `GLOSSARY.md (created by /team-feature on the first settled term)` (domain terms; the lead updates it in /team-feature) · ADRs: `docs/adr/` (tech-writer)
 - Design: `DESIGN.md` (component, copy and vocabulary rules; /team-feature and /team-consistency write it, ux and frontend follow it)
 - Project rules:
@@ -20,7 +20,7 @@
   - Commits in this project are authored as `DABz <3079508+danglebz@users.noreply.github.com>` (the repo's local git config sets it; the `release` job sets it for the release commit)
   - The extension is not published to the VS Code Marketplace. Nobody runs `vsce publish` or `vsce login`
   - Only the files allowlisted in `.vscodeignore` ship in the `.vsix`. A new runtime file needs a `!` line there, and `test/package.acceptance.test.ts` guards the list
-  - Nothing in the package mentions internal hostnames, home paths or company names. `README.md` has no relative links or images (`vsce package` fails on them without a `repository` field)
+  - Nothing in the package mentions internal hostnames, home paths or company names. `README.md` has no relative links or images (it ships as the Details page; `test/package.acceptance.test.ts` checks it)
   - `src/gitlab.ts`, `src/logFormat.ts`, `src/util.ts` and `src/leader.ts` must not import `vscode`, because `pnpm test` and `pnpm smoke` run them in plain Node. `pnpm lint` enforces this, including imports of other `src` modules
   - Relative imports keep the `.ts` extension (`./gitlab.ts`). `pnpm lint` enforces this
   - Tokens live only in SecretStorage (`src/accounts.ts`). They never go in settings, globalState, logs or test fixtures
