@@ -1,7 +1,16 @@
 # Contributing
 
-Developer notes for GitLab Pipelines (Multi-Instance). This file is not part of the extension package; the user guide is `README.md`.
+Developer notes for GitLab Pipelines (Multi-Instance). This file is not part of the extension package.
 The rules about tokens and about which requests the extension may make are in `SECURITY.md`, under "Rules for contributors".
+
+## The two READMEs
+
+The project has two READMEs for two different readers (ADR 0011):
+
+- `README.md` is the user guide. It ships in the `.vsix` and is the extension's Details page in VS Code. It is for someone who uses the extension, and the acceptance tests guard it: no relative links or images, no hosts other than github.com and example hosts, the affiliation notice above the first section, and the sections the specs require.
+- `.github/README.md` is the repository's front page on GitHub, which shows it instead of `README.md`. It is for someone who finds the project on GitHub: what it is, how to install it, and how to contribute. It doesn't ship, so it may link to files in the repository.
+
+A change users will notice goes in `README.md`. If it changes the overview, the install steps or the development steps, update `.github/README.md` too.
 
 ## Development
 
