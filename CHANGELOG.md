@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this extension are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
 ## 1.0.0 - 2026-12-03
 

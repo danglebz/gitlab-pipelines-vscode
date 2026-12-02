@@ -178,7 +178,21 @@ interface ChangelogEntry {
   body: string;
 }
 
-const CHANGELOG_HEADING = /^## (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) - (\d{4}-\d{2}-\d{2})$/;
+/** Entries up to 1.0.0, written by hand and then by semantic-release: "## <semver> - <YYYY-MM-DD>". */
+const CHANGELOG_HEADING_LEGACY = /^## (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) - (\d{4}-\d{2}-\d{2})$/;
+
+/**
+ * Entries written by Release Please (ADR 0010): "## [<semver>](<compare link>) (<YYYY-MM-DD>)". The link compares the previous
+ * tag with this version's tag on the public home, never another host.
+ */
+const CHANGELOG_HEADING_RELEASE_PLEASE =
+  /^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]\(https:\/\/github\.com\/danglebz\/gitlab-pipelines-vscode\/compare\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.\.\.v\1\) \((\d{4}-\d{2}-\d{2})\)$/;
+
+/** The version and date of a release heading in either format, or undefined when the line is not one. */
+function parseChangelogHeading(line: string): { version: string; date: string } | undefined {
+  const m = CHANGELOG_HEADING_RELEASE_PLEASE.exec(line) ?? CHANGELOG_HEADING_LEGACY.exec(line);
+  return m ? { version: m[1], date: m[2] } : undefined;
+}
 
 function changelogHeadings(changelog: string): string[] {
   return stripCode(changelog)
@@ -190,10 +204,10 @@ function changelogEntries(changelog: string): ChangelogEntry[] {
   const lines = changelog.split(/\r?\n/);
   const entries: ChangelogEntry[] = [];
   lines.forEach((line, i) => {
-    const m = CHANGELOG_HEADING.exec(line);
-    if (!m) return;
+    const parsed = parseChangelogHeading(line);
+    if (!parsed) return;
     const next = lines.findIndex((l, j) => j > i && l.startsWith('## '));
-    entries.push({ heading: line, version: m[1], date: m[2], body: lines.slice(i + 1, next === -1 ? lines.length : next).join('\n').trim() });
+    entries.push({ heading: line, ...parsed, body: lines.slice(i + 1, next === -1 ? lines.length : next).join('\n').trim() });
   });
   return entries;
 }
@@ -616,15 +630,24 @@ test('AC-7: the README has no relative markdown links or images', () => {
   assert.deepEqual(relativeTargets(readShipped('README.md')), []);
 });
 
-test('AC-8: the CHANGELOG starts with "# Changelog" and every release heading reads "## <semver> - <YYYY-MM-DD>"', () => {
+test('AC-8: the CHANGELOG starts with "# Changelog" and every release heading is "## <semver> - <YYYY-MM-DD>" or Release Please\'s "## [<semver>](<compare link>) (<YYYY-MM-DD>)"', () => {
   const changelog = readShipped('CHANGELOG.md');
   assert.equal(changelog.split(/\r?\n/)[0], '# Changelog');
   const headings = changelogHeadings(changelog);
   assert.ok(headings.length > 0, 'CHANGELOG has no release entries');
-  assert.deepEqual(headings.filter((heading) => !CHANGELOG_HEADING.test(heading)), [], 'headings that do not match "## <semver> - <YYYY-MM-DD>"');
+  assert.deepEqual(headings.filter((heading) => !parseChangelogHeading(heading)), [], 'headings in neither release format');
   for (const { heading, date } of changelogEntries(changelog)) {
     assert.equal(new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10), date, `${heading}: not a real calendar date`);
   }
+});
+
+test('AC-8: a Release Please heading is read only when its compare link is on the public home and ends at its own version', () => {
+  const home = 'https://github.com/danglebz/gitlab-pipelines-vscode';
+  assert.deepEqual(parseChangelogHeading(`## [1.1.0](${home}/compare/v1.0.0...v1.1.0) (2026-12-04)`), { version: '1.1.0', date: '2026-12-04' });
+  assert.deepEqual(parseChangelogHeading('## 1.0.0 - 2026-12-03'), { version: '1.0.0', date: '2026-12-03' });
+  assert.equal(parseChangelogHeading(`## [1.1.0](${home}/compare/v1.0.0...v1.2.0) (2026-12-04)`), undefined, 'the link ends at another version');
+  assert.equal(parseChangelogHeading('## [1.1.0](https://gitlab.example.com/acme/x/compare/v1.0.0...v1.1.0) (2026-12-04)'), undefined, 'the link is on another host');
+  assert.equal(parseChangelogHeading(`### [1.0.1](${home}/compare/v1.0.0...v1.0.1) (2026-12-04)`), undefined, 'a level-3 heading is not an entry');
 });
 
 test('AC-8: the CHANGELOG has the 0.2.0, 0.1.2 and 0.1.1 entries, newest first', () => {

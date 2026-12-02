@@ -1,0 +1,48 @@
+# CodeQL code scanning: the TypeScript sources and the GitHub Actions workflows themselves.
+# Results appear under Security → Code scanning; a pull request also shows new alerts on its diff.
+#
+#   pull requests and pushes to main   every change is scanned before and after it lands
+#   weekly                             new CodeQL queries run on unchanged code too
+#
+# Third-party actions are pinned to a commit SHA, with the version it is in the comment.
+# Pick a version that is at least two weeks old, and update the SHA and the comment together.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '27 3 * * 1' # Mondays, 03:27 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # upload the results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none # neither language needs a build to be analysed
+          queries: security-extended
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: /language:${{ matrix.language }}
