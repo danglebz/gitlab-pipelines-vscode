@@ -300,7 +300,7 @@ test('AC-2: the manifest is private and UNLICENSED, has the icon, and no store o
   const manifest = readManifest();
   assert.equal(manifest.license, 'UNLICENSED');
   assert.equal(manifest.icon, 'media/icon.png');
-  assert.equal(manifest.publisher, 'dabz');
+  assert.equal(manifest.publisher, 'danglebz');
   assert.equal(manifest.private, true);
   for (const key of ['preview', 'galleryBanner', 'repository', 'bugs', 'homepage']) {
     assert.equal(Object.hasOwn(manifest, key), false, `package.json must not have a "${key}" field`);

@@ -113,12 +113,47 @@ test('neutralizeLinks is idempotent and only ever inserts spaces', () => {
   }
 });
 
-test('neutralizeLinks stays fast on long adversarial input', () => {
-  // many "[" at the start of a line with no closing "]" must not make the definition rule quadratic
-  const input = '[a\n'.repeat(20_000) + ']](' + '[a](b)'.repeat(5_000);
-  const started = Date.now();
+// F33: a guard against catastrophic backtracking that does not depend on how busy the machine is. A wall-clock bound
+// ("under 2 seconds") fails when the test runs next to other work and passes a quadratic regex on a quiet machine.
+// So the test compares the cost of two input sizes. Work that is linear in the input grows with it (8 times the input
+// costs about 8 times, measured 8.5 to 9.8). The scan that the 999 character cap on a definition label prevents is
+// quadratic (8 times the input costs about 64 times, measured 50 to 71). 30 sits well clear of both.
+
+/** `n` line starts that each open a link reference label that is never closed, then a `](` and `n / 4` inline links. */
+const OPEN_LABELS = (n: number): string => '[a\n'.repeat(n) + ']](' + '[a](b)'.repeat(n / 4);
+/** The same, with an indent and an escape that swallows the line break, so a label runs on over the lines. */
+const ESCAPED_LABELS = (n: number): string => '  [x\\\n'.repeat(n) + ']](' + '[a](b)'.repeat(n / 4);
+
+/**
+ * CPU time in microseconds (user + system) of the cheapest of `runs` calls. CPU time does not grow while the process
+ * waits for a busy machine, and taking the minimum drops a run that was interrupted anyway.
+ */
+function cheapestCpuMicros(fn: () => void, runs = 5): number {
+  let cheapest = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const before = process.cpuUsage();
+    fn();
+    const used = process.cpuUsage(before);
+    cheapest = Math.min(cheapest, used.user + used.system);
+  }
+  return cheapest;
+}
+
+test('neutralizeLinks costs about 8 times the work for 8 times the input, on input that invites backtracking', () => {
+  for (const [name, build] of [['open labels', OPEN_LABELS], ['escaped labels', ESCAPED_LABELS]] as const) {
+    const small = build(2_500);
+    const large = build(20_000);
+    neutralizeLinks(small); // warm up before anything is measured
+    const smallCost = Math.max(cheapestCpuMicros(() => neutralizeLinks(small)), 1);
+    const largeCost = cheapestCpuMicros(() => neutralizeLinks(large));
+    const ratio = largeCost / smallCost;
+    assert.ok(ratio < 30, `${name}: 8 times the input cost ${ratio.toFixed(1)} times the CPU time (linear is about 8, quadratic about 64)`);
+  }
+});
+
+test('neutralizeLinks still breaks every link in a long adversarial input', () => {
+  const input = OPEN_LABELS(20_000);
   const out = neutralizeLinks(input);
-  assert.ok(Date.now() - started < 2_000, 'took too long');
   // (not survivesAsLink: the notification detector is itself quadratic on this input)
   assert.equal(out.includes(']('), false);
   assert.equal(out.length, input.length + 1 + 5_000, 'one space for "]](", one for each "[a](b)"');

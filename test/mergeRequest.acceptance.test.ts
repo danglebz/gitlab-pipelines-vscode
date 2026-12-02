@@ -29,6 +29,11 @@
 //   qa-7  DONE  review fix round 1   F1 (a merged merge request has the tone ok), F7 ("No commits"), F11 (counts order, "failed"
 //               leaves out allow_failure), F13 (legacy draft -> draft_status), F15 (POST and redirects, on raw servers: the fake has
 //               GET routes only), F16 (acceptMessage, §7.6), F23 (mailto with an encoded ? or & gets no href)
+//   qa-8  DONE  follow-up round (publisher rename, findings F15 N1, F25, F27, F29, F30): the retired ID dabz.gitlab-pipelines-multi is gone from
+//               every sample and from the README link check; F15 N1 (a POST follows exactly 307 and 308 of all 300-399, 300/304 cross-origin
+//               keep the gateway message), F25 (a GET follows exactly 301, 302, 303, 307, 308; a 3xx with no Location is an HTTP error),
+//               F27 (loader drops non-object entries; labels keep strings), F29 (accountHref and every page link built from GitLab data),
+//               F30 (mailto with %0D / %0A), the README migration note and a guard against the old ID in the manifest and the sources
 // Nothing is skipped any more.
 //
 // The modules under test are imported for real, and every type comes from them (`typeof import('../src/x.ts')`), so the
@@ -41,7 +46,7 @@
 //   M3  AC-3   a `!510` pipeline shows the inline button and it opens the overview
 //   M4  AC-4   the command: input box and its validation (nothing shown while empty), several accounts -> picker,
 //              unknown host -> notification with "Add Account", Esc closes silently
-//   M5  AC-5   `open 'vscode://dabz.gitlab-pipelines-multi/mr?url=<encoded>'`, the bad-link message, the no-button notification (R11)
+//   M5  AC-5   `open 'vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded>'`, the bad-link message, the no-button notification (R11)
 //   M6  AC-9, RF-4   one tab per merge request from the view, a pipeline, a URL and a link; the title `!<iid>` then `!<iid> <title>`
 //   M7  AC-10, RF-3  refresh timing (visible and open only), no second request while loading, stale answers dropped,
 //              account removed, double click on Refresh, merged merge request stops refreshing
@@ -53,7 +58,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingHttpHeaders } from 'node:http';
 import { createServer as createTcpServer, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -445,8 +450,8 @@ async function isMuted(html: string, text: string): Promise<boolean> {
   return classes.some((c) => muted.has(c));
 }
 
-/** Spec §8.2 / AC-8: an absolute http(s) URL, a mailto: with no query, or a #fragment. A percent-encoded ? or & in a mailto address is a query in disguise (F23). */
-const ALLOWED_HREF = /^(?:https?:\/\/|mailto:(?![^?]*%(?:3f|26))[^?]*$|#)/i;
+/** Spec §8.2 / AC-8: an absolute http(s) URL, a mailto: with no query, or a #fragment. A percent-encoded ? or & in a mailto address is a query in disguise (F23), and an encoded CR or LF starts a new mail header (F30). */
+const ALLOWED_HREF = /^(?:https?:\/\/|mailto:(?![^?]*%(?:3f|26|0d|0a))[^?]*$|#)/i;
 
 const allHtml = (s: Sections): string => [s.banner, s.header, s.main, s.aside].join('\n');
 const countOf = (haystack: string, needle: string): number => haystack.split(needle).length - 1;
@@ -476,6 +481,8 @@ interface MenuItem {
 }
 
 interface Manifest {
+  name?: string;
+  publisher?: string;
   description?: string;
   activationEvents?: string[];
   contributes?: {
@@ -970,6 +977,117 @@ test('AC-6: getMergeRequestApprovals returns the approvals, and undefined for an
     await withFake(async (fake) => {
       fake.route('GET', `${mrApiPath(fake)}/approvals`, reply);
       assert.equal(await clientFor(fake).getMergeRequestApprovals(PROJECT_PATH, 510), undefined, name);
+    });
+  }
+});
+
+// ---- F27: lists that GitLab (or whatever answers in its place) fills with entries that are not objects ----------------------
+// §7.3: the loader returns a MergeRequestDetail the page can render. A null, a string, a number, a boolean or an array where a
+// commit, a job, a person or an approval belongs is dropped, in order; a label that is not a string is dropped too. Nothing throws.
+
+/** Not objects (and, for labels, not strings either). `{}` is only junk for a label. */
+const NOT_OBJECTS: unknown[] = [null, 'jane', 7, true, ['x'], []];
+const NOT_STRINGS: unknown[] = [null, 7, true, {}, ['x'], []];
+/** One junk entry before each item, then all the junk once more at the end. */
+const mixIn = (items: readonly unknown[], junk: readonly unknown[]): unknown[] => [...items.flatMap((item, i) => [junk[i % junk.length], item]), ...junk];
+const asUsers = (list: unknown): GlUser[] => list as GlUser[];
+
+/** What every list of a clean load holds (the fixture's own values, written out by hand, never taken from the loader). */
+const CLEAN_LISTS = {
+  commits: overTheWire(COMMITS_3),
+  jobs: overTheWire(JOBS_42.slice(0, 3)),
+  approvedBy: [BOB],
+  reviewers: [BOB, AMY],
+  assignees: [JANE],
+  labels: ['bug', 'backend'],
+};
+
+/** Hostile versions of each list, as the fake serves them. Every one cleans up to the matching entry of CLEAN_LISTS. */
+const HOSTILE_LISTS: Record<keyof typeof CLEAN_LISTS, (fake: FakeGitLab) => Parameters<typeof serveMergeRequest>[1]> = {
+  commits: () => ({ commits: { json: mixIn(COMMITS_3, NOT_OBJECTS), headers: { 'x-next-page': '2' } } }),
+  jobs: () => ({ jobs: { json: mixIn(JOBS_42.slice(0, 3), NOT_OBJECTS) } }),
+  approvedBy: () => ({
+    // An entry whose `user` is missing or not an object has nobody to show, as before.
+    approvals: { json: { approved: true, approved_by: mixIn([{ user: BOB }, { user: null }, { user: 'bob' }, { user: ['x'] }, {}], NOT_OBJECTS) } },
+  }),
+  reviewers: (fake) => ({ mr: { json: mr({ web_url: `${fake.baseUrl}/${PROJECT_PATH}/-/merge_requests/510`, reviewers: asUsers(mixIn([BOB, AMY], NOT_OBJECTS)) }) } }),
+  assignees: (fake) => ({ mr: { json: mr({ web_url: `${fake.baseUrl}/${PROJECT_PATH}/-/merge_requests/510`, assignees: asUsers(mixIn([JANE], NOT_OBJECTS)) }) } }),
+  labels: (fake) => ({ mr: { json: mr({ web_url: `${fake.baseUrl}/${PROJECT_PATH}/-/merge_requests/510`, labels: mixIn(['bug', 'backend'], NOT_STRINGS) as string[] }) } }),
+};
+
+const listsOf = (loaded: MergeRequestDetail): typeof CLEAN_LISTS => ({
+  commits: loaded.commits as unknown as typeof CLEAN_LISTS.commits,
+  jobs: loaded.jobs as unknown as typeof CLEAN_LISTS.jobs,
+  approvedBy: loaded.approvedBy as GlUser[],
+  reviewers: loaded.mr.reviewers as GlUser[],
+  assignees: loaded.mr.assignees as GlUser[],
+  labels: loaded.mr.labels as string[],
+});
+
+test('AC-6: a list that holds entries that are not objects is cleaned in commits, jobs, approvedBy, reviewers and assignees, and in labels the entries that are not strings; the other lists are untouched (F27)', async () => {
+  const { loadMergeRequestDetail } = await loadMergeRequest();
+  for (const hostile of Object.keys(HOSTILE_LISTS) as Array<keyof typeof CLEAN_LISTS>) {
+    await withFake(async (fake) => {
+      serveMergeRequest(fake, HOSTILE_LISTS[hostile](fake));
+      const loaded = await loadMergeRequestDetail(clientFor(fake), { project: PROJECT_PATH, iid: 510 });
+      assert.deepEqual(listsOf(loaded), CLEAN_LISTS, `${hostile}: every list reads as in a clean load`);
+      assert.equal(loaded.commitsError, undefined, `${hostile}: no part error`);
+      assert.equal(loaded.jobsError, undefined, `${hostile}: no part error`);
+    });
+  }
+});
+
+test('AC-6: with junk in every list at once the load still resolves, moreCommits follows the header and not the junk, and the page renders only the real entries (F27)', async () => {
+  const { loadMergeRequestDetail } = await loadMergeRequest();
+  await withFake(async (fake) => {
+    serveMergeRequest(fake, {
+      commits: { json: mixIn(COMMITS_3, NOT_OBJECTS), headers: { 'x-next-page': '2' } },
+      jobs: { json: mixIn(JOBS_42.slice(0, 3), NOT_OBJECTS) },
+      approvals: { json: { approved: true, approved_by: mixIn([{ user: BOB }], NOT_OBJECTS) } },
+      mr: {
+        json: mr({
+          web_url: `${fake.baseUrl}/${PROJECT_PATH}/-/merge_requests/510`,
+          reviewers: asUsers(mixIn([BOB, AMY], NOT_OBJECTS)),
+          assignees: asUsers(mixIn([JANE], NOT_OBJECTS)),
+          labels: mixIn(['bug', 'backend'], NOT_STRINGS) as string[],
+        }),
+      },
+    });
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: PROJECT_PATH, iid: 510 });
+    assert.deepEqual(listsOf(loaded), CLEAN_LISTS);
+    assert.equal(loaded.moreCommits, true);
+
+    const page = await render({ baseUrl: fake.baseUrl, detail: loaded });
+    const text = textOf(allHtml(page));
+    for (const needle of ['@bob', '@amy', '@jane', 'bug', 'backend', 'Fix retry state', 'Add regression test', 'Rename helper']) {
+      assert.ok(text.includes(needle), `${needle} on the page`);
+    }
+    assert.deepEqual(
+      controlsOf(sectionOf(page.main, 'CI')).filter((c) => c.tag === 'button').map((c) => c.attrs['data-job']),
+      JOBS_42.slice(0, 3).map((j) => String(j.id)),
+      'one button per real job',
+    );
+    for (const stray of ['null', 'undefined', '[object Object]', 'NaN']) assert.ok(!text.includes(stray), `"${stray}" on the page: ${text.slice(0, 200)}`);
+  });
+});
+
+test('AC-6: a reviewers, assignees or labels value that is not a list, or is missing, does not stop the load, and the sidebar shows None for it (F27)', async () => {
+  const { loadMergeRequestDetail } = await loadMergeRequest();
+  const cases: Array<[string, (bare: Record<string, unknown>) => void]> = [
+    ['null', (bare) => Object.assign(bare, { reviewers: null, assignees: null, labels: null })],
+    ['a string', (bare) => Object.assign(bare, { reviewers: 'bob', assignees: 'jane', labels: 'bug' })],
+    ['a number', (bare) => Object.assign(bare, { reviewers: 7, assignees: 7, labels: 7 })],
+    ['an object', (bare) => Object.assign(bare, { reviewers: { 0: BOB }, assignees: { 0: JANE }, labels: { 0: 'bug' } })],
+    ['missing', (bare) => ['reviewers', 'assignees', 'labels'].forEach((key) => delete bare[key])],
+  ];
+  for (const [name, spoil] of cases) {
+    await withFake(async (fake) => {
+      const body: Record<string, unknown> = { ...mr({ web_url: `${fake.baseUrl}/${PROJECT_PATH}/-/merge_requests/510` }) };
+      spoil(body);
+      serveMergeRequest(fake, { mr: { json: body } });
+      const loaded = await loadMergeRequestDetail(clientFor(fake), { project: PROJECT_PATH, iid: 510 });
+      const page = await render({ baseUrl: fake.baseUrl, detail: loaded });
+      for (const heading of ['Reviewers', 'Assignees', 'Labels']) assert.equal(textOf(sectionOf(page.aside, heading)), `${heading} None`, `${name}: ${heading}`);
     });
   }
 });
@@ -1899,8 +2017,8 @@ test('AC-8: safeHref rejects every other scheme and every address that leaves th
     'vbscript:msgbox(1)',
     'command:workbench.action.reloadWindow',
     'file:///etc/passwd',
-    'vscode://dabz.gitlab-pipelines-multi/mr?url=x',
-    'vscode-insiders://dabz.gitlab-pipelines-multi/mr?url=x',
+    'vscode://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'vscode-insiders://danglebz.gitlab-pipelines-multi/mr?url=x',
     'ftp://example.org/x',
     '//evil.example/x',
     '/\\evil.example/x',
@@ -1956,6 +2074,232 @@ test('AC-8: a description link to a mailto with an encoded ? or & keeps its text
   assertInertHtml(allHtml(page), 'page with mailto links', ['script', 'iframe', 'form', 'img']);
   const hrefs = hrefsOf(sectionOf(page.main, 'Description'));
   assert.deepEqual(hrefs, ['mailto:x@y.example', 'mailto:x@y.example']);
+});
+
+// ---- F30: a mailto address with an encoded CR or LF ---------------------------------------------------------------------------
+
+test('AC-8: safeHref rejects a mailto whose address holds an encoded CR or LF (%0D, %0A) in any case, because the mail client reads it as a new header line, and keeps every other mailto (F30)', async () => {
+  const { safeHref } = await loadMrPage();
+  for (const raw of [
+    'mailto:x@y.example%0D%0ABcc:evil@z.example',
+    'mailto:x@y.example%0d%0abcc:evil@z.example',
+    'mailto:x@y.example%0D%0abcc:evil@z.example',
+    'mailto:x@y.example%0d%0ABcc:evil@z.example',
+    'mailto:x@y.example%0D',
+    'mailto:x@y.example%0d',
+    'mailto:x@y.example%0A',
+    'mailto:x@y.example%0a',
+    'mailto:x%0D%0ABcc:evil@z.example@y.example',
+    'mailto:a@y.example,b@y.example%0ABcc:evil@z.example',
+    'MAILTO:x@y.example%0D%0ABcc:evil@z.example',
+    'MailTo:x@y.example%0a',
+    '  mailto:x@y.example%0D%0ABcc:evil@z.example  ',
+    'mailto:x@y.example%0D%0A%3Fbcc=z',
+  ]) {
+    assert.equal(safeHref(raw, BASE_URL), undefined, JSON.stringify(raw));
+  }
+  for (const raw of ['mailto:x@y.example', 'mailto:jane.doe@y.example', 'mailto:jane%2Bdoe@y.example', 'mailto:a@y.example,b@y.example']) {
+    assert.equal(safeHref(raw, BASE_URL), raw, `${raw} stays`);
+  }
+  // The query is dropped whole, so a CR or LF inside it is gone with it (§7.5: mailto with the query removed).
+  assert.equal(safeHref('mailto:x@y.example?subject=a%0D%0Ab&body=c%0Ad', BASE_URL), 'mailto:x@y.example');
+});
+
+test('AC-8: whatever a mailto looks like, the href safeHref gives back has no query and no encoded or raw ? & CR or LF in it (F23, F30)', async () => {
+  const { safeHref } = await loadMrPage();
+  const inputs = [
+    'mailto:x@y.example',
+    'mailto:x@y.example?cc=z',
+    'mailto:x@y.example\r\nBcc: evil@z.example',
+    'mailto:x@y.example\nBcc:evil@z.example',
+    'mailto:x@y.example\rBcc:evil@z.example',
+    'mailto:x@y.example%0D%0ABcc:evil@z.example',
+    'mailto:x@y.example%3Fcc=z',
+    'mailto:x@y.example%26cc=z',
+    'mailto:x@y.example#frag%0D%0A',
+  ];
+  for (const raw of inputs) {
+    const href = safeHref(raw, BASE_URL);
+    if (href === undefined) continue;
+    assert.ok(href.startsWith('mailto:'), `${JSON.stringify(raw)} -> ${href}`);
+    assert.ok(!/[?&\r\n#]|%0d|%0a|%3f|%26/i.test(href), `${JSON.stringify(raw)} -> ${JSON.stringify(href)}`);
+  }
+});
+
+test('AC-8: a description link to a mailto with an encoded CR or LF keeps its text and loses its href, in the sanitizer and on the page (F30)', async () => {
+  const { sanitizeDescription } = await loadMrPage();
+  const html =
+    '<p><a href="mailto:x@y.example%0D%0ABcc:evil@z.example">one</a> <a href="mailto:x@y.example%0abcc:evil@z.example">two</a> ' +
+    '<a href="mailto:x@y.example%0A">three</a> <a href="mailto:x@y.example">four</a></p>';
+  const out = sanitizeDescription(html, BASE_URL);
+  assertSanitized(out, 'mailto links with CR LF');
+  assert.deepEqual(linkTexts(out), [
+    { href: undefined, text: 'one' },
+    { href: undefined, text: 'two' },
+    { href: undefined, text: 'three' },
+    { href: 'mailto:x@y.example', text: 'four' },
+  ]);
+  assert.ok(textOf(out).includes('one two three four'), textOf(out));
+
+  const page = await render({ detail: detail({}, { description_html: html }) });
+  assertInertHtml(allHtml(page), 'page with CR LF mailto links', ['script', 'iframe', 'form', 'img']);
+  assert.deepEqual(hrefsOf(sectionOf(page.main, 'Description')), ['mailto:x@y.example']);
+  assert.ok(!/%0d|%0a/i.test(allHtml(page)), 'no encoded CR or LF left anywhere in the page');
+});
+
+// ---- F29: a link built from GitLab data goes only to the account's own origin (§7.5 accountHref) ---------------------------
+
+test('AC-8: accountHref keeps an http(s) URL on the account\'s own origin, resolves a relative one on it, and gives undefined for any other origin, scheme or non-link (F29)', async () => {
+  const { accountHref } = await loadMrPage();
+  const kept: Array<[string, string, string]> = [
+    // [raw, account base URL, expected]
+    ['https://gitlab.example.com/acme/api/-/pipelines/5', BASE_URL, 'https://gitlab.example.com/acme/api/-/pipelines/5'],
+    ['https://gitlab.example.com/x?a=1#b', BASE_URL, 'https://gitlab.example.com/x?a=1#b'],
+    ['  https://gitlab.example.com/x  ', BASE_URL, 'https://gitlab.example.com/x'],
+    ['/acme/api/-/pipelines/5', BASE_URL, 'https://gitlab.example.com/acme/api/-/pipelines/5'],
+    ['https://GITLAB.example.com/x', BASE_URL, 'https://gitlab.example.com/x'],
+    ['https://gitlab.example.com:443/x', BASE_URL, 'https://gitlab.example.com/x'], // the default port is the same origin
+    ['https://gitlab.example.com/x', `${BASE_URL}/`, 'https://gitlab.example.com/x'],
+    // A sub-path install: only the origin counts, so the whole host is the account's (§7.5: "a sub-path is not enforced").
+    ['https://gitlab.example.com/gitlab/acme/-/merge_requests/1', `${BASE_URL}/gitlab`, 'https://gitlab.example.com/gitlab/acme/-/merge_requests/1'],
+    ['https://gitlab.example.com/elsewhere/x', `${BASE_URL}/gitlab`, 'https://gitlab.example.com/elsewhere/x'],
+    ['relative/page', `${BASE_URL}/gitlab`, 'https://gitlab.example.com/gitlab/relative/page'],
+    ['http://gitlab.example.com:8080/x', 'http://gitlab.example.com:8080', 'http://gitlab.example.com:8080/x'],
+  ];
+  for (const [raw, base, expected] of kept) assert.equal(accountHref(raw, base), expected, `${JSON.stringify(raw)} on ${base}`);
+
+  const refused: Array<[string, string]> = [
+    // another host, another port, another scheme: not the origin the token is bound to
+    ['https://evil.example/x', BASE_URL],
+    ['http://evil.example/x', BASE_URL],
+    ['https://gitlab.example.com.evil.example/x', BASE_URL],
+    ['https://gitlab.example.com@evil.example/x', BASE_URL],
+    ['https://other.gitlab.example.com/x', BASE_URL],
+    ['https://example.com/x', BASE_URL],
+    ['https://gitlab.example.com:8443/x', BASE_URL],
+    ['http://gitlab.example.com/x', BASE_URL], // an https account gets no http link
+    ['https://gitlab.example.com/x', 'http://gitlab.example.com'], // §7.5: an http:// account gets no links to https:// pages
+    ['https://gitlab.example.com:8080/x', 'http://gitlab.example.com:8080'],
+    // off the instance without a scheme
+    ['//evil.example/x', BASE_URL],
+    ['/\\evil.example/x', BASE_URL],
+    ['\\\\evil.example\\x', BASE_URL],
+    // not a web link at all
+    ['javascript:alert(1)', BASE_URL],
+    ['vscode://danglebz.gitlab-pipelines-multi/mr?url=x', BASE_URL],
+    ['command:workbench.action.reloadWindow', BASE_URL],
+    ['data:text/html,x', BASE_URL],
+    ['file:///etc/passwd', BASE_URL],
+    ['mailto:jane@gitlab.example.com', BASE_URL],
+    ['#note_1', BASE_URL],
+    ['', BASE_URL],
+    ['   ', BASE_URL],
+  ];
+  for (const [raw, base] of refused) assert.equal(accountHref(raw, base), undefined, `${JSON.stringify(raw)} on ${base}`);
+  for (const notAString of [undefined, null, 7, {}, []]) assert.equal(accountHref(notAString as unknown as string, BASE_URL), undefined, `${JSON.stringify(notAString)}`);
+});
+
+/** The page's data with every URL GitLab supplied on `origin`: merge request, pipeline, commits (one without its own URL) and milestone. */
+function detailOn(origin: string, over: { mrOrigin?: string } = {}): MergeRequestDetail {
+  const pipeline: GlPipelineDetail = { ...PIPELINE, web_url: `${origin}/acme/sub/api-fork/-/pipelines/5001` };
+  const mrOrigin = over.mrOrigin ?? origin;
+  return detail(
+    {
+      pipeline,
+      moreCommits: true,
+      commits: [{ ...COMMIT_A, web_url: `${origin}/acme/sub/api/-/commit/${COMMIT_A.id}` }, COMMIT_B, COMMIT_C],
+    },
+    {
+      web_url: `${mrOrigin}/${PROJECT_PATH}/-/merge_requests/510`,
+      head_pipeline: pipeline,
+      milestone: { id: 5, title: 'v1.4', web_url: `${origin}/acme/sub/api/-/milestones/5` },
+      description_html: '<p>x</p>'.repeat(40_000), // over 256 KB: the page shows the plain text and a "too long" link to the merge request (RF-5)
+    },
+  );
+}
+
+/** Every piece of text on the page that is a link when GitLab's URL is usable. */
+const DATA_LINK_TEXTS = [
+  'Open in GitLab',
+  'Pipeline #1234',
+  'Fix retry state',
+  'Add regression test',
+  'Rename helper',
+  'Showing the 20 most recent commits — see all in GitLab',
+  'Description too long — see it in GitLab',
+  'View comments in GitLab',
+  'v1.4',
+];
+
+const linkOn = (s: Sections, text: string): Control | undefined => controlsOf(allHtml(s)).find((c) => c.text === text);
+
+test('AC-8: on the account\'s own origin every link built from GitLab data has its href: Open in GitLab, the pipeline, each commit, "see all", "too long", the comments and the milestone (F29)', async () => {
+  const s = await render({ detail: detailOn(BASE_URL) });
+  const expected: Record<string, string> = {
+    'Open in GitLab': MR_WEB_URL,
+    'Pipeline #1234': `${BASE_URL}/acme/sub/api-fork/-/pipelines/5001`,
+    'Fix retry state': `${BASE_URL}/acme/sub/api/-/commit/${COMMIT_A.id}`,
+    'Add regression test': `${BASE_URL}/acme/sub/api/-/commit/${COMMIT_B.id}`,
+    'Rename helper': `${BASE_URL}/acme/sub/api/-/commit/${COMMIT_C.id}`,
+    'Showing the 20 most recent commits — see all in GitLab': `${MR_WEB_URL}/commits`,
+    'Description too long — see it in GitLab': MR_WEB_URL,
+    'View comments in GitLab': `${MR_WEB_URL}#notes`,
+    'v1.4': `${BASE_URL}/acme/sub/api/-/milestones/5`,
+  };
+  assert.deepEqual(Object.keys(expected), DATA_LINK_TEXTS, 'the table covers every link');
+  for (const text of DATA_LINK_TEXTS) assert.equal(linkOn(s, text)?.attrs.href, expected[text], text);
+  assert.deepEqual([...hrefsOf(allHtml(s))].sort(), Object.values(expected).sort(), 'and the page has no other link');
+});
+
+test('AC-8: when GitLab\'s URLs are on another origin (host, port or scheme) the page shows the same texts with no href at all (F29)', async () => {
+  for (const origin of ['https://evil.example', 'http://gitlab.example.com', 'https://gitlab.example.com:8443', 'https://gitlab.example.com.evil.example', 'https://other.gitlab.example.com']) {
+    const s = await render({ detail: detailOn(origin) });
+    const html = allHtml(s);
+    assert.deepEqual(hrefsOf(html), [], `${origin}: no href anywhere on the page`);
+    assertInertHtml(html, origin, ['script', 'iframe', 'form', 'img']);
+    const text = textOf(html);
+    for (const label of DATA_LINK_TEXTS.filter((t) => t !== 'Open in GitLab')) assert.ok(text.includes(label), `${origin}: "${label}" is still on the page, as text`);
+    assert.equal(linkOn(s, 'Open in GitLab')?.attrs.href, undefined, `${origin}: Open in GitLab has no href`);
+  }
+});
+
+test('AC-8: each link is judged on its own: a pipeline, commit and milestone on another origin lose their href while the merge request\'s own links and the commit fallback stay (F29)', async () => {
+  const s = await render({ detail: detailOn('https://evil.example', { mrOrigin: BASE_URL }) });
+  const hrefOf = (text: string): string | undefined => linkOn(s, text)?.attrs.href;
+  assert.equal(hrefOf('Pipeline #1234'), undefined);
+  // A commit whose own URL is on another origin is judged like one with none: no link, or the project's /-/commit/<id> on the account's origin. Never the other origin.
+  const commitHref = hrefOf('Fix retry state');
+  assert.ok(commitHref === undefined || new URL(commitHref).origin === BASE_URL, `a commit URL on another origin: ${commitHref}`);
+  assert.equal(hrefOf('v1.4'), undefined);
+  assert.equal(hrefOf('Open in GitLab'), MR_WEB_URL);
+  assert.equal(hrefOf('View comments in GitLab'), `${MR_WEB_URL}#notes`);
+  assert.equal(hrefOf('Showing the 20 most recent commits — see all in GitLab'), `${MR_WEB_URL}/commits`);
+  assert.equal(hrefOf('Description too long — see it in GitLab'), MR_WEB_URL);
+  assert.equal(hrefOf('Add regression test'), `${BASE_URL}/acme/sub/api/-/commit/${COMMIT_B.id}`, 'a commit with no URL of its own links to the project on the merge request\'s origin');
+  assert.equal(hrefOf('Rename helper'), `${BASE_URL}/acme/sub/api/-/commit/${COMMIT_C.id}`);
+  assert.ok(!hrefsOf(allHtml(s)).some((h) => h.includes('evil.example')), 'nothing points at the other origin');
+});
+
+test('AC-8: the error panel\'s Open in GitLab links to the merge request on the account\'s origin and to nothing else (F29)', async () => {
+  const panel = (webUrl: string): Promise<Sections> => render({ detail: undefined, lastUpdated: undefined, webUrl, error: { kind: 'notJson', message: 'Expected JSON but got text/html' } });
+  assert.equal(linkOn(await panel(MR_WEB_URL), 'Open in GitLab')?.attrs.href, MR_WEB_URL);
+  for (const webUrl of ['https://evil.example/acme/sub/api/-/merge_requests/510', 'http://gitlab.example.com/acme/sub/api/-/merge_requests/510', 'https://gitlab.example.com:8443/acme/sub/api/-/merge_requests/510']) {
+    assert.deepEqual(hrefsOf(allHtml(await panel(webUrl))), [], webUrl);
+  }
+});
+
+test('AC-8: a link inside the description keeps safeHref: it may point to any http(s) origin, while the page\'s own links to that origin are dropped (F29)', async () => {
+  const { sanitizeDescription } = await loadMrPage();
+  const html = '<p><a href="https://external.example/docs?a=1">docs</a> <a href="http://other.example:8080/x">other</a> <a href="/acme/sub/api/-/issues/3">issue</a></p>';
+  const external = ['https://external.example/docs?a=1', 'http://other.example:8080/x', `${BASE_URL}/acme/sub/api/-/issues/3`];
+  const out = sanitizeDescription(html, BASE_URL);
+  assertSanitized(out, 'description links');
+  assert.deepEqual(linkTexts(out).map((l) => l.href), external, 'the sanitizer keeps links to other origins');
+
+  const base = detailOn('https://evil.example');
+  const page = await render({ detail: { ...base, mr: { ...base.mr, description_html: html } } });
+  assert.deepEqual(hrefsOf(sectionOf(page.main, 'Description')), external, 'the description keeps its links on the page');
+  assert.deepEqual(hrefsOf(allHtml(page)), external, 'and they are the only links on a page whose GitLab URLs are all elsewhere');
 });
 
 /** Spec §8.2 allowlists. */
@@ -2445,6 +2789,166 @@ test('AC-12: a POST answered with any redirect to another origin gets the gatewa
   }
 });
 
+// ---- Which 3xx statuses are followed at all (§7.2; findings F15 N1 and F25) ---------------------------------------------
+// A POST follows only 307 and 308. A GET follows only 301, 302, 303, 307 and 308. Any other status in 300-399 is not a redirect
+// the client acts on, however it is numbered and whatever its Location says.
+
+const OTHER_3XX_FOR_POST = [300, 304, 305, 306, 399];
+const POST_FOLLOWS = [307, 308];
+const GET_FOLLOWS = [301, 302, 303, 307, 308];
+const ALL_3XX = Array.from({ length: 100 }, (_, i) => 300 + i);
+
+test('AC-12: a POST (retry, cancel, play) answered with 300, 304, 305, 306 or 399 and a Location inside the origin is not sent again: kind redirect, the action message, one POST (F15 N1)', async () => {
+  for (const status of OTHER_3XX_FOR_POST) {
+    for (const form of ['absolute', 'relative'] as const) {
+      await withRawServer(redirectingServer(status, form), async (server) => {
+        for (const action of WRITE_ACTIONS) {
+          const label = `${status} ${form} ${action.name}`;
+          server.hits.length = 0;
+          const error = await rejectionOf(action.call(new GitLabClient(server.baseUrl, SENTINEL_TOKEN)), label);
+          assert.ok(asGitLabError(error), `${label}: a GitLabError`);
+          assert.equal(kindOf(error), 'redirect', `${label}: kind`);
+          assert.equal(statusOf(error), status, `${label}: status`);
+          assert.equal((error as Error).message, POST_NOT_SENT_AGAIN, `${label}: message`);
+          assert.deepEqual(
+            server.hits.map((h) => `${h.method} ${h.path}`),
+            [`POST ${action.path}`],
+            `${label}: one POST, and nothing at the address it pointed to`,
+          );
+        }
+      });
+    }
+  }
+});
+
+test('AC-12: of every status from 300 to 399 that comes with a Location inside the origin, a POST follows exactly 307 and 308', async () => {
+  let current = 300;
+  const followed: number[] = [];
+  await withRawServer(
+    (hit, baseUrl) => redirectingServer(current, 'relative')(hit, baseUrl),
+    async (server) => {
+      for (current of ALL_3XX) {
+        server.hits.length = 0;
+        const outcome = await new GitLabClient(server.baseUrl, SENTINEL_TOKEN).retryJob(7, 9).then(
+          () => 'followed' as const,
+          (e: unknown) => e,
+        );
+        const hits = server.hits.map((h) => `${h.method} ${h.path}`);
+        if (outcome === 'followed') {
+          followed.push(current);
+          assert.deepEqual(hits, ['POST /api/v4/projects/7/jobs/9/retry', 'POST /api/v4/projects/7/jobs/9/retry-moved'], String(current));
+        } else {
+          assert.equal(kindOf(outcome), 'redirect', `${current}: kind`);
+          assert.equal((outcome as Error).message, POST_NOT_SENT_AGAIN, `${current}: message`);
+          assert.deepEqual(hits, ['POST /api/v4/projects/7/jobs/9/retry'], `${current}: one POST`);
+        }
+      }
+    },
+  );
+  assert.deepEqual(followed, POST_FOLLOWS);
+});
+
+test('AC-12: a POST answered with 300 or 304 and a Location on another origin gets the gateway message, not the action message, and the other server receives nothing', async () => {
+  for (const status of [300, 304]) {
+    await withRawServer(
+      () => ({ status: 200, json: { id: 9 } }),
+      (other) =>
+        withRawServer(
+          (hit) => ({ status, headers: { location: `${other.baseUrl}${hit.path}` } }),
+          async (instance) => {
+            for (const action of WRITE_ACTIONS) {
+              const label = `${status} ${action.name}`;
+              instance.hits.length = 0;
+              const error = await rejectionOf(action.call(new GitLabClient(instance.baseUrl, SENTINEL_TOKEN)), label);
+              assert.equal(kindOf(error), 'redirect', `${label}: kind`);
+              const message = (error as Error).message;
+              assert.ok(message.startsWith('Redirected to ') && message.includes('127.0.0.1') && message.endsWith(GATEWAY_SUFFIX), `${label}: ${message}`);
+              assert.equal(instance.hits.length, 1, `${label}: one POST at the instance`);
+            }
+            assert.deepEqual(other.hits, [], `${status}: nothing reached the other origin`);
+          },
+        ),
+    );
+  }
+});
+
+test('AC-12: a 3xx with no Location is an HTTP error with that status for a GET and for a POST, whatever its number: there is nothing to follow', async () => {
+  for (const status of [300, 301, 302, 303, 304, 307, 308]) {
+    await withRawServer(
+      () => ({ status }),
+      async (server) => {
+        const get = await rejectionOf(new GitLabClient(server.baseUrl, SENTINEL_TOKEN).getUser(), `GET ${status}`);
+        assert.ok(asGitLabError(get), `GET ${status}: a GitLabError`);
+        assert.equal(kindOf(get), 'http', `GET ${status}: kind`);
+        assert.equal(statusOf(get), status, `GET ${status}: status`);
+        const post = await rejectionOf(new GitLabClient(server.baseUrl, SENTINEL_TOKEN).retryJob(7, 9), `POST ${status}`);
+        assert.equal(kindOf(post), 'http', `POST ${status}: kind`);
+        assert.equal(statusOf(post), status, `POST ${status}: status`);
+        assert.notEqual((post as Error).message, POST_NOT_SENT_AGAIN, `POST ${status}: no redirect happened, so the action message would be wrong`);
+        assert.deepEqual(server.hits.map((h) => h.method), ['GET', 'POST'], `${status}: no second request`);
+      },
+    );
+  }
+});
+
+test('AC-12: of every status from 300 to 399 that comes with a Location inside the origin, a GET follows exactly 301, 302, 303, 307 and 308; any other is an HTTP error and the Location is not requested (F25)', async () => {
+  let current = 300;
+  const followed: number[] = [];
+  const me = { id: 11, username: 'jane', name: 'Jane Doe', web_url: `${BASE_URL}/jane` };
+  await withRawServer(
+    (hit) => (hit.path.endsWith('-moved') ? { status: 200, json: me } : { status: current, headers: { location: `${hit.path}-moved` } }),
+    async (server) => {
+      for (current of ALL_3XX) {
+        server.hits.length = 0;
+        const outcome = await new GitLabClient(server.baseUrl, SENTINEL_TOKEN).getUser().then(
+          () => 'followed' as const,
+          (e: unknown) => e,
+        );
+        const hits = server.hits.map((h) => `${h.method} ${h.path}`);
+        if (outcome === 'followed') {
+          followed.push(current);
+          assert.deepEqual(hits, ['GET /api/v4/user', 'GET /api/v4/user-moved'], String(current));
+        } else {
+          assert.ok(asGitLabError(outcome), `${current}: a GitLabError`);
+          assert.equal(kindOf(outcome), 'http', `${current}: an HTTP error, not a redirect`);
+          assert.equal(statusOf(outcome), current, `${current}: status`);
+          const message = (outcome as Error).message;
+          assert.ok(!message.startsWith('Redirected to ') && message !== POST_NOT_SENT_AGAIN && message !== 'Too many redirects', `${current}: ${message}`);
+          assert.deepEqual(hits, ['GET /api/v4/user'], `${current}: one request, and nothing at the Location`);
+        }
+      }
+    },
+  );
+  assert.deepEqual(followed, GET_FOLLOWS);
+});
+
+test('AC-12: a GET answered with 300 and a Location on another origin does not follow it: the other server receives nothing, no token', async () => {
+  for (const status of [300, 304]) {
+    await withTwoFakes(async (instance, other) => {
+      other.route('GET', /.*/, { json: { id: 1, username: 'jane' } });
+      instance.route('GET', `${instance.apiPath}/user`, { status, headers: { location: `${other.baseUrl}/api/v4/user` } });
+      const error = await rejectionOf(clientFor(instance).getUser(), String(status));
+      assert.ok(asGitLabError(error), `${status}: a GitLabError`);
+      assert.equal(statusOf(error), status, `${status}: status`);
+      assert.deepEqual(other.requests, [], `${status}: the other host heard nothing`);
+    });
+  }
+});
+
+test('AC-12: a merge request load that gets 300 with a Location fails with an HTTP error, the page calls it "other", and no second request is made (F25)', async () => {
+  const { loadMergeRequestDetail } = await loadMergeRequest();
+  const { loadErrorFrom } = await loadMrPage();
+  await withFake(async (fake) => {
+    fake.route('GET', mrApiPath(fake), { status: 300, headers: { location: `${fake.baseUrl}/api/v4/elsewhere` } });
+    fake.route('GET', `${fake.apiPath}/elsewhere`, { json: mr() });
+    const error = await rejectionOf(loadMergeRequestDetail(clientFor(fake), { project: PROJECT_PATH, iid: 510 }), 'load');
+    assert.equal(kindOf(error), 'http');
+    assert.equal(statusOf(error), 300);
+    assert.equal(loadErrorFrom(error).kind, 'other', '§7.5: any other HTTP error is "other"');
+    assert.equal(fake.requests.length, 1, 'one request: the merge request. Commits, approvals and jobs are not asked for, and neither is the Location');
+  });
+});
+
 test('AC-12: the token appears nowhere in the loaded detail, in the part errors of a partly failed load, in a rejection or in the console', async () => {
   const { loadMergeRequestDetail } = await loadMergeRequest();
   const console_ = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) => mock.method(console, name, () => undefined));
@@ -2626,8 +3130,55 @@ test('AC-14: the README documents the view, the overview, Open Merge Request, th
   assert.ok(/Merge Requests/.test(readme), 'the Merge Requests view');
   assert.ok(/merge request overview/i.test(readme), 'the merge request overview');
   assert.ok(readme.includes('Open Merge Request'), 'the Open Merge Request command');
-  assert.ok(readme.includes('vscode://dabz.gitlab-pipelines-multi/mr?url='), 'the link format');
+  assert.ok(readme.includes('vscode://danglebz.gitlab-pipelines-multi/mr?url='), 'the link format');
   assert.match(readme, /read_api[\s\S]{0,120}?\benough\b[\s\S]{0,120}?merge requests?/i, 'read_api is enough to view merge requests');
+});
+
+// The publisher rename (ADR 0007, ledger decision of 2026-12-02): the extension ID went from dabz.gitlab-pipelines-multi to
+// danglebz.gitlab-pipelines-multi. VS Code keeps accounts and tokens per extension ID and both IDs register the same commands,
+// so a user of the old ID has to uninstall it and add the accounts again. The README says so under Install.
+const OLD_ID = 'dabz.gitlab-pipelines-multi';
+const NEW_ID = 'danglebz.gitlab-pipelines-multi';
+const oldIdPattern = /(?<![\w.-])dabz\.gitlab-pipelines-multi/g;
+
+test('AC-14: the README tells a user of dabz.gitlab-pipelines-multi, under Install, to uninstall it and add their accounts again, and names the new ID', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const paragraphs = readme.split(/\n\s*\n/);
+  const note = paragraphs.find((p) => p.includes(OLD_ID) && /uninstall/i.test(p));
+  assert.ok(note, `a paragraph that names ${OLD_ID} and says to uninstall it`);
+  assert.ok(note.includes(NEW_ID), 'the same paragraph names the new ID');
+  assert.match(note, /add (?:your |their )?accounts again/i, 'and says to add the accounts again');
+  assert.match(note, /uninstall the old one first|uninstall (?:it|the old (?:extension|one))/i, 'and to uninstall the old one');
+  assert.ok(readme.includes(`code --uninstall-extension ${OLD_ID}`), 'with the command to do it');
+
+  const before = readme.slice(0, readme.indexOf(note));
+  const headings = [...before.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
+  assert.equal(headings.at(-1), 'Install', 'the note sits in the Install section');
+});
+
+test('AC-14: the old extension ID appears in the README only in the migration note, never as a link format, an install command or a settings filter', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const lines = readme.split('\n').filter((line) => new RegExp(oldIdPattern.source).test(line));
+  assert.ok(lines.length >= 2, 'the note names it in its lead-in and in the uninstall command');
+  for (const line of lines) {
+    assert.ok(/^\*\*Updating from\b/.test(line) || line.includes('--uninstall-extension'), `an old ID outside the migration note: ${line}`);
+  }
+  for (const retired of [`vscode://${OLD_ID}`, `vscode-insiders://${OLD_ID}`, `--install-extension ${OLD_ID}`, `@ext:${OLD_ID}`]) {
+    assert.ok(!readme.includes(retired), `README still has ${retired}`);
+  }
+  assert.equal(readme.match(/"publisher"\s*:\s*"dabz"/), null, 'no manifest snippet with the old publisher');
+});
+
+test('AC-5: nothing the extension ships or runs names the retired extension ID dabz.gitlab-pipelines-multi: not the manifest, not a source file, not the smoke script', () => {
+  const files = ['package.json', 'scripts/smoke.ts', ...readdirSync(join(ROOT, 'src')).filter((f) => f.endsWith('.ts')).map((f) => `src/${f}`)];
+  assert.ok(files.length > 10, `the scan found the sources: ${files.length} files`);
+  for (const file of files) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    assert.equal(text.match(oldIdPattern), null, `${file} names ${OLD_ID}`);
+    assert.equal(text.match(/"publisher"\s*:\s*"dabz"/), null, `${file} has the old publisher`);
+  }
+  const manifest = readManifest();
+  assert.equal(`${manifest.publisher}.${manifest.name}`, NEW_ID, 'the manifest has the extension ID of ADR 0007: the name is unchanged, the publisher is danglebz');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -2941,7 +3492,7 @@ test('RF-2: a hostile description renders inert: nothing runs, nothing loads, ev
     },
     {
       name: 'vscode: and vscode-insiders: links',
-      input: '<a href="vscode://dabz.gitlab-pipelines-multi/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>',
+      input: '<a href="vscode://danglebz.gitlab-pipelines-multi/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>',
       check: (out) => {
         assert.deepEqual(linkTexts(out), [{ href: undefined, text: 'v' }, { href: undefined, text: 'i' }]);
         assert.ok(!out.includes('vscode'));
@@ -3120,7 +3671,7 @@ test('RF-2: hostile titles, labels, branches, users, stages, jobs, commits and e
 
 test('RF-2: a merge request URL that is not http(s) never becomes an href: not Open in GitLab, not the comments or commits links, not the panel', async () => {
   const tooLong = '<p>x</p>'.repeat(40_000); // over 262,144 characters: the page shows the plain text and a "too long" link to the merge request
-  for (const hostile of ['javascript:alert(1)', 'vscode://dabz.gitlab-pipelines-multi/mr?url=x', 'command:workbench.action.reloadWindow', 'data:text/html,x', '//evil.example/x', '/\\evil.example/x', '\\\\evil.example\\x']) {
+  for (const hostile of ['javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi/mr?url=x', 'command:workbench.action.reloadWindow', 'data:text/html,x', '//evil.example/x', '/\\evil.example/x', '\\\\evil.example\\x']) {
     const label = JSON.stringify(hostile);
     const loaded = await render({
       detail: detail({ commits: [COMMIT_B], moreCommits: true }, { web_url: hostile, description_html: tooLong, description: 'plain text' }),

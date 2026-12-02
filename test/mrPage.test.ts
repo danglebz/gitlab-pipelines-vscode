@@ -10,6 +10,7 @@ import { aggregateStatus, isActive, isTerminal, sourceLabel, statusText } from '
 import sanitizeHtml from 'sanitize-html';
 import {
   acceptMessage,
+  accountHref,
   escapeHtml,
   loadErrorFrom,
   mergeStatusLine,
@@ -517,7 +518,7 @@ test('renderSections: the toolbar shows the last-updated time and the buttons Re
 });
 
 test('renderSections: Open in GitLab goes through safeHref, so a hostile web_url gives no href', () => {
-  for (const web_url of ['javascript:alert(1)', 'vscode://dabz.gitlab-pipelines-multi/mr?url=x', 'command:workbench.action.reloadWindow', '//evil.example/x']) {
+  for (const web_url of ['javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi/mr?url=x', 'command:workbench.action.reloadWindow', '//evil.example/x']) {
     const s = renderSections(state({ detail: detail({ web_url }) }));
     const open = control(s.header, 'Open in GitLab');
     assert.equal(open.attrs.href, undefined, web_url);
@@ -659,7 +660,7 @@ test('renderSections: Open in GitLab in the panel (notFound, notJson) links to w
     assert.equal(open.attrs.href, MR_WEB_URL);
     assert.deepEqual(controlsOf(panel(MR_WEB_URL)).map((c) => c.text), ['Refresh', 'Open in GitLab'], `${kind}: Refresh first`);
     assert.equal(control(panel('/acme/sub/api/-/merge_requests/510'), 'Open in GitLab').attrs.href, MR_WEB_URL, 'a relative URL resolves on the instance');
-    for (const bad of [undefined, '', 'javascript:alert(1)', 'vscode://dabz.gitlab-pipelines-multi/mr?url=x', '//evil.example/x', '/\\evil.example']) {
+    for (const bad of [undefined, '', 'javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi/mr?url=x', '//evil.example/x', '/\\evil.example']) {
       const html = panel(bad);
       assert.ok(!controlsOf(html).some((c) => c.text === 'Open in GitLab'), `${kind}: no button for ${String(bad)}`);
       assert.ok(!/javascript:|evil\.example/.test(html), String(bad));
@@ -741,6 +742,66 @@ test('acceptMessage: a message is accepted only when it is an object whose type 
     assert.equal(acceptMessage(msg, gate({ errorKind: 'auth' })), undefined, show(msg));
   }
   assert.deepEqual(acceptMessage({ type: 'ready' }, gate()), { type: 'ready' });
+  assert.deepEqual(acceptMessage({ type: 'refresh' }, gate()), { type: 'refresh' });
+  assert.deepEqual(acceptMessage({ type: 'openJobLog', jobId: 7001 }, gate()), { type: 'openJobLog', jobId: 7001 });
+  assert.deepEqual(acceptMessage({ type: 'updateToken' }, gate({ errorKind: 'auth' })), { type: 'updateToken' });
+});
+
+test('acceptMessage (F32): a type that only looks like refresh, openJobLog or updateToken is ignored, whatever its shape', () => {
+  const shapes = (name: string): unknown[] => [
+    [name],
+    [name, name],
+    { toString: () => name },
+    { valueOf: () => name, toString: () => name },
+    { [Symbol.toPrimitive]: () => name },
+    new String(name),
+    Object.assign(Object.create(String.prototype) as object, { toString: () => name }),
+    { type: name },
+    { name },
+    [[name]],
+    Object.assign([name], { toString: () => name }),
+    JSON.parse(`{"toString":"${name}"}`),
+    JSON.parse(`["${name}"]`),
+    name.toUpperCase(),
+    ` ${name}`,
+    `${name} `,
+    `${name}\n`,
+    `${name}\0`,
+    `${name}​`,
+    name.slice(0, -1),
+    `${name}s`,
+    Symbol(name),
+    () => name,
+    function (): string {
+      return name;
+    },
+    class {
+      static toString(): string {
+        return name;
+      }
+    },
+  ];
+  const open = gate({ errorKind: 'auth' });
+  const extra = { jobId: 7001 }; // a valid jobId and an auth error: the type is the only thing wrong
+  for (const name of ['refresh', 'openJobLog', 'updateToken', 'ready']) {
+    for (const type of shapes(name)) {
+      assert.equal(acceptMessage({ type, ...extra }, open), undefined, `${name}: ${show(type)}`);
+      assert.equal(acceptMessage({ type }, open), undefined, `${name}: ${show(type)}, no jobId`);
+    }
+  }
+  // The literal examples from the finding, written out.
+  assert.equal(acceptMessage({ type: ['refresh'] }, gate()), undefined);
+  assert.equal(acceptMessage({ type: { toString() { return 'refresh'; } } }, gate()), undefined);
+  assert.equal(acceptMessage({ type: ['openJobLog'], jobId: 7001 }, gate()), undefined);
+  assert.equal(acceptMessage({ type: { toString() { return 'openJobLog'; } }, jobId: 7001 }, gate()), undefined);
+  assert.equal(acceptMessage({ type: ['updateToken'] }, gate({ errorKind: 'auth' })), undefined);
+  assert.equal(acceptMessage({ type: { toString() { return 'updateToken'; } } }, gate({ errorKind: 'auth' })), undefined);
+  // None of it runs the object's own code: a getter on type is read once as a value, and a toString is never called.
+  let called = 0;
+  const spy = { toString: (): string => { called += 1; return 'refresh'; }, valueOf: (): string => { called += 1; return 'refresh'; }, [Symbol.toPrimitive]: (): string => { called += 1; return 'refresh'; } };
+  assert.equal(acceptMessage({ type: spy }, gate()), undefined);
+  assert.equal(called, 0, 'the gate compares with ===, so no conversion hook runs');
+  // The real strings still work next to them.
   assert.deepEqual(acceptMessage({ type: 'refresh' }, gate()), { type: 'refresh' });
   assert.deepEqual(acceptMessage({ type: 'openJobLog', jobId: 7001 }, gate()), { type: 'openJobLog', jobId: 7001 });
   assert.deepEqual(acceptMessage({ type: 'updateToken' }, gate({ errorKind: 'auth' })), { type: 'updateToken' });
@@ -1598,8 +1659,8 @@ test('safeHref rejects other schemes, and addresses that leave the instance with
     'vbscript:msgbox(1)',
     'command:workbench.action.reloadWindow',
     'file:///etc/passwd',
-    'vscode://dabz.gitlab-pipelines-multi/mr?url=x',
-    'vscode-insiders://dabz.gitlab-pipelines-multi/mr?url=x',
+    'vscode://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'vscode-insiders://danglebz.gitlab-pipelines-multi/mr?url=x',
     'ftp://example.org/x',
     '//evil.example/x',
     '/\\evil.example/x',
@@ -1650,6 +1711,41 @@ test('safeHref (F23): a mailto: whose address holds a percent-encoded ? or & is 
   assert.ok(!/%3f|%26/i.test(out), out);
   assert.deepEqual(linksOf(out), [
     { href: undefined, text: 'mail' },
+    { href: 'mailto:ok@y.example', text: 'ok' },
+  ]);
+});
+
+test('safeHref (F30): a mailto: whose address holds a percent-encoded CR or LF is rejected, in any case, wherever it sits in the address', () => {
+  for (const raw of [
+    'mailto:x@y.example%0D%0ABcc:evil@z.example',
+    'mailto:x@y.example%0d%0abcc:evil@z.example',
+    'mailto:x@y.example%0D',
+    'mailto:x@y.example%0A',
+    'mailto:x@y.example%0a',
+    'mailto:x@y.example%0dBcc:evil@z.example',
+    'mailto:%0Ax@y.example',
+    'mailto:x%0D@y.example',
+    'MAILTO:x@y.example%0D%0A',
+    'mailto:a@b.example,x%0Ac@d.example',
+    'mailto:x@y.example%0D%0A?subject=x',
+    'mailto:x@y.example%0D%0A#x',
+    '  mailto:x@y.example%0d  ',
+  ]) {
+    assert.equal(safeHref(raw, BASE_URL), undefined, JSON.stringify(raw));
+  }
+  // Other control-looking escapes that are not CR or LF, and the plain forms, still pass.
+  assert.equal(safeHref('mailto:x%09y@y.example', BASE_URL), 'mailto:x%09y@y.example');
+  assert.equal(safeHref('mailto:x%2520y@y.example', BASE_URL), 'mailto:x%2520y@y.example');
+  assert.equal(safeHref('mailto:x%2By@y.example', BASE_URL), 'mailto:x%2By@y.example');
+  assert.equal(safeHref('mailto:x@y.example', BASE_URL), 'mailto:x@y.example');
+  // A raw (unencoded) CR or LF is dropped by the URL parser, so the address stays on one line.
+  assert.equal(safeHref('mailto:x@y.example\r\nBcc:evil@z.example', BASE_URL), 'mailto:x@y.exampleBcc:evil@z.example');
+  // The same rule holds in a description link: the text stays, the href goes.
+  const out = sanitizeDescription('<p><a href="mailto:x@y.example%0D%0ABcc:evil@z.example">mail</a> <a href="mailto:x@y.example%0a">lf</a> <a href="mailto:ok@y.example">ok</a></p>', BASE_URL);
+  assert.ok(!/%0[ad]/i.test(out), out);
+  assert.deepEqual(linksOf(out), [
+    { href: undefined, text: 'mail' },
+    { href: undefined, text: 'lf' },
     { href: 'mailto:ok@y.example', text: 'ok' },
   ]);
 });
@@ -1719,6 +1815,194 @@ test('safeHref never throws on a base URL or a value that does not parse', () =>
   assert.equal(safeHref('http://', BASE_URL), undefined);
   assert.equal(safeHref('https://example.org/a', 'not a url'), 'https://example.org/a');
   for (const raw of [undefined, null, 42, {}]) assert.equal(safeHref(raw as unknown as string, BASE_URL), undefined, JSON.stringify(raw));
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// accountHref (F29): safeHref, and the result must be on the account's own origin
+// ---------------------------------------------------------------------------------------------
+
+test('accountHref keeps an absolute URL on the account origin, and resolves a relative one on it', () => {
+  assert.equal(accountHref(MR_WEB_URL, BASE_URL), MR_WEB_URL);
+  assert.equal(accountHref('https://gitlab.example.com/', BASE_URL), 'https://gitlab.example.com/');
+  assert.equal(accountHref('https://gitlab.example.com', BASE_URL), 'https://gitlab.example.com/');
+  assert.equal(accountHref('  https://gitlab.example.com/acme/api  ', BASE_URL), 'https://gitlab.example.com/acme/api');
+  assert.equal(accountHref('/acme/api/-/merge_requests/1', BASE_URL), `${BASE_URL}/acme/api/-/merge_requests/1`);
+  assert.equal(accountHref('relative/page', BASE_URL), `${BASE_URL}/relative/page`);
+  assert.equal(accountHref('https://gitlab.example.com/acme/api/-/commit/abc?x=1#y', BASE_URL), 'https://gitlab.example.com/acme/api/-/commit/abc?x=1#y');
+  // The host is compared the way the URL parser reads it: case, a default port and a trailing dot-free spelling do not matter.
+  assert.equal(accountHref('https://GITLAB.EXAMPLE.COM/x', BASE_URL), 'https://gitlab.example.com/x');
+  assert.equal(accountHref('https://gitlab.example.com:443/x', BASE_URL), 'https://gitlab.example.com/x');
+  assert.equal(accountHref('https://gitlab.example.com/x', 'https://GitLab.Example.com/'), 'https://gitlab.example.com/x');
+});
+
+test('accountHref refuses a URL on another origin: another host, a look-alike host, a subdomain, user-info, or a backslash trick', () => {
+  for (const raw of [
+    'https://evil.example/acme/api',
+    'https://gitlab.example.org/x',
+    'https://gitlab.example.com.evil.example/x',
+    'https://evil.gitlab.example.com/x',
+    'https://example.com/x',
+    'https://gitlab.example.com@evil.example/x',
+    'https://gitlab.example.com:pw@evil.example/x',
+    'https://evil.example\\@gitlab.example.com/x',
+    'https://evil.example#@gitlab.example.com/',
+    '//evil.example/x',
+    '/\\evil.example/x',
+    '\\\\evil.example\\x',
+    '//gitlab.example.com.evil.example/x',
+  ]) {
+    assert.equal(accountHref(raw, BASE_URL), undefined, raw);
+  }
+});
+
+test('accountHref refuses the same host on another port', () => {
+  assert.equal(accountHref('https://gitlab.example.com:8443/x', BASE_URL), undefined);
+  assert.equal(accountHref('https://gitlab.example.com:444/x', BASE_URL), undefined);
+  assert.equal(accountHref('https://gitlab.example.com:8080/x', 'https://gitlab.example.com:8443'), undefined);
+  assert.equal(accountHref('https://gitlab.example.com/x', 'https://gitlab.example.com:8443'), undefined, 'no port is not the base port');
+  assert.equal(accountHref('https://gitlab.example.com:8443/x', 'https://gitlab.example.com:8443/'), 'https://gitlab.example.com:8443/x');
+  assert.equal(accountHref('/acme/api', 'https://gitlab.example.com:8443'), 'https://gitlab.example.com:8443/acme/api', 'a relative URL keeps the base port');
+});
+
+test('accountHref refuses the other scheme: http for an https account and https for an http account', () => {
+  assert.equal(accountHref('http://gitlab.example.com/x', BASE_URL), undefined);
+  assert.equal(accountHref('https://gitlab.example.com/x', 'http://gitlab.example.com'), undefined);
+  assert.equal(accountHref('http://gitlab.example.com/x', 'http://gitlab.example.com'), 'http://gitlab.example.com/x');
+  assert.equal(accountHref('http://gitlab.example.com:80/x', 'http://gitlab.example.com'), 'http://gitlab.example.com/x', 'the default port of http');
+  assert.equal(accountHref('http://gitlab.example.com:443/x', 'https://gitlab.example.com'), undefined);
+  assert.equal(accountHref('/acme/api', 'http://gitlab.example.com'), 'http://gitlab.example.com/acme/api');
+});
+
+test('accountHref follows a sub-path install: the origin decides, and a relative URL resolves under the sub-path', () => {
+  const base = `${BASE_URL}/gitlab`;
+  assert.equal(accountHref(`${BASE_URL}/gitlab/acme/api`, base), `${BASE_URL}/gitlab/acme/api`);
+  assert.equal(accountHref('relative/page', base), `${BASE_URL}/gitlab/relative/page`);
+  assert.equal(accountHref('/gitlab/acme/api', `${base}/`), `${BASE_URL}/gitlab/acme/api`);
+  assert.equal(accountHref('/acme/api', base), `${BASE_URL}/acme/api`, 'a root-relative URL stays on the origin, as safeHref resolves it');
+  assert.equal(accountHref(`${BASE_URL}/other/path`, base), `${BASE_URL}/other/path`, 'same origin, outside the sub-path: the origin is the rule');
+  assert.equal(accountHref('https://evil.example/gitlab/acme/api', base), undefined, 'the right path on the wrong host');
+  assert.equal(accountHref(`${BASE_URL}:8443/gitlab/acme/api`, base), undefined);
+});
+
+test('accountHref relative to the base: a query, a fragment and dot segments stay on the account', () => {
+  assert.equal(accountHref('?page=2', BASE_URL), `${BASE_URL}/?page=2`);
+  assert.equal(accountHref('../../acme/api', `${BASE_URL}/gitlab/x`), `${BASE_URL}/acme/api`);
+  assert.equal(accountHref('./a/./b/../c', BASE_URL), `${BASE_URL}/a/c`);
+});
+
+test('accountHref refuses mailto, a #fragment, javascript: and every other scheme, which have no account origin', () => {
+  for (const raw of [
+    'mailto:x@y.example',
+    'mailto:jane@gitlab.example.com',
+    'MAILTO:x@y.example',
+    '#note_12',
+    '#',
+    '  #a b  ',
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    'java\tscript:alert(1)',
+    'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+    'vbscript:msgbox(1)',
+    'command:workbench.action.reloadWindow',
+    'file:///etc/passwd',
+    'vscode://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'vscode-insiders://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'ftp://gitlab.example.com/x',
+    '',
+    '   ',
+  ]) {
+    assert.equal(accountHref(raw, BASE_URL), undefined, JSON.stringify(raw));
+  }
+});
+
+test('accountHref refuses what safeHref refuses, and a value that is not a string, and a base URL that is not a URL', () => {
+  for (const raw of [undefined, null, 42, {}, [], ['https://gitlab.example.com/x']]) {
+    assert.equal(accountHref(raw as unknown as string, BASE_URL), undefined, show(raw));
+  }
+  for (const base of ['', 'not a url', 'gitlab.example.com', '/gitlab', 'mailto:x@y.example', 'javascript:alert(1)']) {
+    assert.equal(accountHref('https://gitlab.example.com/x', base), undefined, `base ${JSON.stringify(base)}`);
+    assert.equal(accountHref('/x', base), undefined, `base ${JSON.stringify(base)}, relative`);
+  }
+  // Whatever it returns is exactly what safeHref returns for that input: it only ever narrows.
+  for (const raw of [MR_WEB_URL, '/acme/api', 'https://evil.example/x', 'mailto:x@y.example', '#x', 'javascript:1', 'https://gitlab.example.com:8443/x']) {
+    const out = accountHref(raw, BASE_URL);
+    assert.ok(out === undefined || out === safeHref(raw, BASE_URL), raw);
+    if (out !== undefined) assert.equal(new URL(out).origin, new URL(BASE_URL).origin, raw);
+  }
+});
+
+test('renderSections (F29): every link built from GitLab data is refused when it leaves the account origin, and the text stays', () => {
+  const other = 'https://evil.example';
+  const st = loaded(
+    {},
+    { web_url: `${other}/acme/sub/api/-/merge_requests/510`, milestone: { id: 5, title: 'v1.4', web_url: `${other}/acme/api/-/milestones/5` } },
+    { pipeline: { ...PIPELINE, web_url: `${other}/acme/api/-/pipelines/5001` }, commits: [{ ...COMMIT_A, web_url: `${other}/acme/api/-/commit/${COMMIT_A.id}` }, COMMIT_B], moreCommits: true },
+  );
+  const s = renderSections(st);
+  const all = s.banner + s.header + s.main + s.aside;
+  assert.ok(!all.includes('evil.example'), 'no link to another origin anywhere on the page');
+  const open = control(s.header, 'Open in GitLab');
+  assert.equal(open.attrs.href, undefined);
+  assert.equal(open.attrs['aria-disabled'], 'true');
+  assert.deepEqual(linksOf(all).filter((l) => l.href !== undefined), [], 'no href is left at all: the pipeline, the commits (also the ones built from the merge request URL), the comments, the milestone');
+  assert.match(ciText(st), /^CI ✕ failed · Pipeline #1234/, 'the pipeline stays as text');
+  assert.ok(textOf(commitsOf(st)).includes('Fix retry state a1b2c3d4'));
+  assert.ok(textOf(commitsOf(st)).includes('Showing the 20 most recent commits — see all in GitLab'));
+  assert.ok(textOf(commentsOf(st)).includes('4 comments · View comments in GitLab'));
+  assert.equal(textOf(asideSection(st, 'milestone')), 'Milestone v1.4');
+  // The same data on the account origin links as before.
+  assert.equal(control(renderSections(loaded()).header, 'Open in GitLab').attrs.href, MR_WEB_URL);
+});
+
+test('renderSections (F29): each kind of link is judged on its own, by origin, port and scheme', () => {
+  // Another host, another port, and http for an https account all give a plain pipeline name, and the other links stay.
+  for (const web_url of ['https://evil.example/p/1', `${BASE_URL}:8443/acme/api/-/pipelines/5001`, 'http://gitlab.example.com/acme/api/-/pipelines/5001', 'mailto:x@y.example', '#pipeline']) {
+    const st = loaded({}, {}, { pipeline: { ...PIPELINE, web_url } });
+    assert.ok(!controlsOf(ciOf(st)).some((c) => c.tag === 'a'), web_url);
+    assert.equal(control(renderSections(st).header, 'Open in GitLab').attrs.href, MR_WEB_URL, `${web_url}: the merge request link is not affected`);
+  }
+  for (const web_url of ['https://evil.example/m/5', `${BASE_URL}:8443/m/5`, 'http://gitlab.example.com/m/5', 'mailto:x@y.example', '#m']) {
+    const aside = asideSection(loaded({}, { milestone: { id: 5, title: 'v1.4', web_url } }), 'milestone');
+    assert.equal(textOf(aside), 'Milestone v1.4');
+    assert.ok(!/<a\b/.test(aside), web_url);
+  }
+  // A commit link on another origin is replaced by the one built from the account's own merge request URL.
+  const commit = commitsOf(loaded({}, {}, { commits: [{ ...COMMIT_A, web_url: 'https://evil.example/c/1' }] }));
+  assert.equal(control(commit, 'Fix retry state').attrs.href, `${BASE_URL}/acme/sub/api/-/commit/${COMMIT_A.id}`);
+  assert.ok(!commit.includes('evil.example'));
+  // Comments, the commits link and Open in GitLab follow the merge request URL.
+  for (const web_url of ['https://evil.example/acme/sub/api/-/merge_requests/510', `${BASE_URL}:8443/acme/sub/api/-/merge_requests/510`, 'http://gitlab.example.com/acme/sub/api/-/merge_requests/510']) {
+    const st = loaded({}, { web_url }, { commits: [COMMIT_A], moreCommits: true });
+    assert.ok(!/<a\b/.test(commentsOf(st)), web_url);
+    assert.equal(control(renderSections(st).header, 'Open in GitLab').attrs.href, undefined, web_url);
+    assert.equal(control(renderSections(st).header, 'Open in GitLab').attrs['aria-disabled'], 'true', web_url);
+    assert.ok(!controlsOf(commitsOf(st)).some((c) => c.text.startsWith('Showing the 20 most recent commits')), web_url);
+    const long = sectionOf(renderSections(loaded({}, { web_url, description_html: `<p>${'h'.repeat(LIMIT + 1)}</p>`, description: 'src' })).main, 'description');
+    assert.ok(textOf(long).includes('Description too long — see it in GitLab') && !/<a\b/.test(long), `${web_url}: the "too long" link`);
+  }
+  // A relative URL resolves on the account, so it passes; a sub-path account keeps its own origin too.
+  assert.equal(control(renderSections(loaded({}, { web_url: '/acme/sub/api/-/merge_requests/510' })).header, 'Open in GitLab').attrs.href, MR_WEB_URL);
+  const subPath = loaded({ baseUrl: `${BASE_URL}/gitlab` }, { web_url: `${BASE_URL}/gitlab/acme/sub/api/-/merge_requests/510` });
+  assert.equal(control(renderSections(subPath).header, 'Open in GitLab').attrs.href, `${BASE_URL}/gitlab/acme/sub/api/-/merge_requests/510`);
+});
+
+test('renderSections (F29): the Open in GitLab button in the error panel needs webUrl on the account origin', () => {
+  for (const kind of ['notFound', 'notJson'] as const) {
+    const panel = (webUrl: string): string => renderSections(loading({ webUrl, error: { kind, message: 'x' } })).main;
+    for (const bad of ['https://evil.example/acme/sub/api/-/merge_requests/510', `${BASE_URL}:8443/acme/sub/api/-/merge_requests/510`, 'http://gitlab.example.com/acme/sub/api/-/merge_requests/510']) {
+      const html = panel(bad);
+      assert.ok(!controlsOf(html).some((c) => c.text === 'Open in GitLab'), `${kind}: ${bad}`);
+      assert.ok(!/evil\.example|:8443|http:\/\//.test(html), bad);
+    }
+    assert.equal(control(panel(MR_WEB_URL), 'Open in GitLab').attrs.href, MR_WEB_URL, kind);
+  }
+});
+
+test('renderSections (F29): links inside the sanitized description keep safeHref, so an external link there still works', () => {
+  const html = '<p><a href="https://docs.example.org/guide">docs</a> <a href="http://gitlab.example.com/a">http</a> <a href="mailto:ok@y.example">mail</a> <a href="#top">top</a> <a href="/acme/api/-/issues/1">issue</a></p>';
+  const hrefs = linksOf(descOf(withDescription(html))).map((l) => l.href);
+  assert.deepEqual(hrefs, ['https://docs.example.org/guide', 'http://gitlab.example.com/a', 'mailto:ok@y.example', '#top', `${BASE_URL}/acme/api/-/issues/1`]);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -2051,7 +2335,7 @@ test('RF-2: a hostile description renders inert, input by input', () => {
     { name: '<style>', input: '<style>body{background:url(https://evil.example/px)}</style><p>t</p>', check: (out) => assert.equal(out, '<p>t</p>') },
     { name: '<svg onload>', input: '<svg onload=alert(1)><circle r="5"></circle></svg><p>s</p>', check: (out) => assert.equal(out, '<p>s</p>') },
     { name: 'command: link', input: '<a href="command:workbench.action.reloadWindow">run</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'run' }]) },
-    { name: 'vscode: link', input: '<a href="vscode://dabz.gitlab-pipelines-multi/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'v' }, { href: undefined, text: 'i' }]) },
+    { name: 'vscode: link', input: '<a href="vscode://danglebz.gitlab-pipelines-multi/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'v' }, { href: undefined, text: 'i' }]) },
     { name: 'data: link', input: '<a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">d</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'd' }]) },
     { name: 'other schemes', input: '<a href="vbscript:msgbox(1)">v</a><a href="file:///etc/passwd">f</a><a href="ftp://example.org/x">t</a><a href="blob:https://example.org/x">b</a>', check: (out) => assert.deepEqual(linksOf(out).map((l) => l.href), [undefined, undefined, undefined, undefined]) },
     { name: '<base>', input: '<base href="https://evil.example/"><a href="/x">x</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: `${BASE_URL}/x`, text: 'x' }]) },

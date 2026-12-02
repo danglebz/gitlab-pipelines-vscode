@@ -2061,6 +2061,107 @@ test('loadMergeRequestDetail: approvedBy is the users of approved_by, an empty l
   });
 });
 
+// F27: whatever GitLab, a proxy or an API change puts in a list, nothing downstream ever meets a null or a non-object entry.
+// Not objects: null, strings, numbers, booleans and arrays. The expected lists are written out, not derived.
+const NOT_OBJECTS = [null, 'jane', 7, true, ['x']];
+
+test('loadMergeRequestDetail: commits and jobs drop entries that are not objects and keep the others in order', async () => {
+  await withFake(async (fake) => {
+    serveMr(fake, { head_pipeline: PIPELINE });
+    serveRest(fake, '42', {
+      commits: { json: [commitOf(3), ...NOT_OBJECTS, commitOf(2), null, commitOf(1)] },
+      jobs: { json: [null, jobOf(7001, 'lint', 'test'), ...NOT_OBJECTS, jobOf(7003, 'build', 'build')] },
+    });
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+    assert.deepEqual(loaded.commits.map((c) => c.short_id), ['03f0e1d2', '02f0e1d2', '01f0e1d2']);
+    assert.deepEqual(loaded.jobs.map((j) => j.id), [7001, 7003]);
+    assert.equal(loaded.moreCommits, false);
+    assert.equal(loaded.commitsError, undefined);
+    assert.equal(loaded.jobsError, undefined);
+  });
+});
+
+test('loadMergeRequestDetail: a null entry on any page of jobs is dropped, and so is one in a page of commits that has more', async () => {
+  await withFake(async (fake) => {
+    serveMr(fake, { head_pipeline: PIPELINE });
+    serveRest(fake, '42', { commits: { json: [commitOf(3), null, commitOf(2)], headers: { 'x-next-page': '2' } } });
+    fake.route('GET', `${fake.apiPath}/projects/99/pipelines/5001/jobs`, (req) =>
+      req.query.get('page') === '2'
+        ? { json: [null, jobOf(3, 'c', 'test')] }
+        : { json: [jobOf(1, 'a', 'test'), null, jobOf(2, 'b', 'test')], headers: { 'x-next-page': '2' } },
+    );
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+    assert.deepEqual(loaded.jobs.map((j) => j.id), [1, 2, 3]);
+    assert.deepEqual(loaded.commits.map((c) => c.short_id), ['03f0e1d2', '02f0e1d2']);
+    assert.equal(loaded.moreCommits, true);
+  });
+});
+
+test('loadMergeRequestDetail: approvedBy drops every entry whose user is not an object, and an entry that is not an object', async () => {
+  await withFake(async (fake) => {
+    serveMr(fake, { head_pipeline: null });
+    serveRest(fake, '42', {
+      approvals: {
+        json: {
+          approved_by: [{ user: BOB }, ...NOT_OBJECTS, ...NOT_OBJECTS.map((user) => ({ user })), {}, { user: JANE }],
+        },
+      },
+    });
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+    assert.deepEqual(loaded.approvedBy, [BOB, JANE]);
+  });
+});
+
+test('loadMergeRequestDetail: reviewers and assignees keep only objects, labels keep only strings, in order', async () => {
+  await withFake(async (fake) => {
+    serveMr(fake, {
+      head_pipeline: null,
+      reviewers: [BOB, ...NOT_OBJECTS, JANE],
+      assignees: [null, JANE, ...NOT_OBJECTS],
+      labels: ['bug', null, 7, { name: 'ui' }, 'ui', true, ['x'], '', 'p1'],
+    });
+    serveRest(fake, '42');
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+    assert.deepEqual(loaded.mr.reviewers, [BOB, JANE]);
+    assert.deepEqual(loaded.mr.assignees, [JANE]);
+    assert.deepEqual(loaded.mr.labels, ['bug', 'ui', '', 'p1']);
+  });
+});
+
+test('loadMergeRequestDetail: reviewers, assignees and labels that are not lists read as empty lists; absent ones stay absent', async () => {
+  for (const value of [null, 'bob', 7, true, { 0: BOB, length: 1 }]) {
+    await withFake(async (fake) => {
+      serveMr(fake, { head_pipeline: null, reviewers: value, assignees: value, labels: value });
+      serveRest(fake, '42');
+      const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+      assert.deepEqual([loaded.mr.reviewers, loaded.mr.assignees, loaded.mr.labels], [[], [], []], JSON.stringify(value));
+    });
+  }
+  await withFake(async (fake) => {
+    serveMr(fake, { head_pipeline: null });
+    serveRest(fake, '42');
+    const { mr } = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+    assert.deepEqual(['reviewers' in mr, 'assignees' in mr, 'labels' in mr], [false, false, false]);
+  });
+});
+
+test('loadMergeRequestDetail: cleaning the lists leaves the rest of the merge request, the pipeline and the project path as they were', async () => {
+  await withFake(async (fake) => {
+    serveMr(fake, { head_pipeline: PIPELINE, reviewers: [null, BOB], assignees: [], labels: ['bug'], description: 'Why', milestone: { id: 3, title: 'M1' } });
+    serveRest(fake, '42');
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
+    assert.deepEqual(loaded.mr.assignees, []);
+    assert.deepEqual(loaded.mr.labels, ['bug']);
+    assert.deepEqual(loaded.mr.milestone, { id: 3, title: 'M1' });
+    assert.deepEqual(
+      [loaded.mr.iid, loaded.mr.title, loaded.mr.author, loaded.mr.description, loaded.mr.state],
+      [510, 'Fix retry button state', JANE, 'Why', 'opened'],
+    );
+    assert.deepEqual(loaded.pipeline, PIPELINE);
+    assert.equal(loaded.projectPath, 'acme/sub/api');
+  });
+});
+
 test('loadMergeRequestDetail: all three parts failing at once still returns the merge request', async () => {
   await withFake(async (fake) => {
     serveMr(fake, { head_pipeline: PIPELINE });
