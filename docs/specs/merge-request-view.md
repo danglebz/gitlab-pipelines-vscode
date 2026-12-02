@@ -12,13 +12,13 @@ Terms follow `GLOSSARY.md`; UI rules follow `DESIGN.md`.
 
 ## 2. Decisions (settled with the user, 2026-12-02)
 
-1. **(ADR)** Built inside this extension, not as a separate one. `name` and `publisher` stay as they are, so the extension ID stays `dabz.gitlab-pipelines-multi` and the stored accounts (globalState) and tokens (SecretStorage) survive. Merge request code lives in its own modules.
+1. **(ADR)** Built inside this extension, not as a separate one. `name` stays `gitlab-pipelines-multi`. The publisher was renamed once, from `dabz` to `danglebz`, on 2026-12-02 (ADR 0007), so the extension ID is `danglebz.gitlab-pipelines-multi`; accounts (globalState) and tokens (SecretStorage) are scoped to that ID, so users add their accounts again once after the rename, and the ID must not change again. Merge request code lives in its own modules.
 2. Scope is phase 1, view only. Write actions (comment, merge, rebase, close) and diff review are out of scope.
 3. A new view, "Merge Requests", sits below "Pipelines" in the same container. Under each account are three merge request groups: Review requested, Assigned to me and Created by me.
    - Only open merge requests are listed, at most 20 per group.
    - The view loads only while it is visible, and re-polls every `pollIntervalSeconds` while visible.
 4. A pipeline whose ref is a merge request (shown as `!510`) gets an "Open Merge Request" inline button and context-menu item.
-5. **Open Merge Request** is a palette command and also a URI handler, `vscode://dabz.gitlab-pipelines-multi/mr?url=<encoded MR URL>`. The account is chosen by matching its base URL. If several accounts match, the account picker opens. If none matches, an error appears with an "Add Account" button. The token is sent only to the matched account's instance.
+5. **Open Merge Request** is a palette command and also a URI handler, `vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded MR URL>`. The account is chosen by matching its base URL. If several accounts match, the account picker opens. If none matches, an error appears with an "Add Account" button. The token is sent only to the matched account's instance.
 6. The merge request overview contains:
    - a header and toolbar (Refresh, Open in GitLab)
    - the merge status, as text only
@@ -85,7 +85,7 @@ Each criterion lists the seam that proves it (see §11).
   - No match shows the no-account notification with an "Add Account" button.
   - Esc anywhere closes silently.
   - Proved at S1, plus manual check M4.
-- **AC-5:** `vscode://dabz.gitlab-pipelines-multi/mr?url=<encoded URL>` follows AC-4 without the input box.
+- **AC-5:** `vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded URL>` follows AC-4 without the input box.
   - A URI whose path is not `/mr`, or whose `url` is missing or not a merge request URL, shows "Could not open the link — not a merge request URL".
   - A link whose host has no account shows the no-account notification with no button (R11).
   - `activationEvents` contains `onUri`.
@@ -122,7 +122,7 @@ Each criterion lists the seam that proves it (see §11).
   - Proved at S4.
 - **AC-14:** The README documents:
   - the Merge Requests view and the overview
-  - "Open Merge Request" and the `vscode://dabz.gitlab-pipelines-multi/mr?url=` link format
+  - "Open Merge Request" and the `vscode://danglebz.gitlab-pipelines-multi/mr?url=` link format
   - that `read_api` is enough to view merge requests
   - Proved at S4 (README text).
 - **AC-15:** `pnpm smoke` also requests, for each instance, the three merge request groups and the detail of the first merge request it finds, using GETs only. Proved at S5 (manual, live).
@@ -190,7 +190,7 @@ For lists, `more` is true when the response has a non-empty `x-next-page` header
 **Redirects (R12, every request, old and new).** `#send` calls `fetch` with `redirect: 'manual'`.
 - On a 3xx with a `Location`, it resolves `new URL(location, requestUrl)`.
 - It follows the redirect only when the target's origin equals the base URL's origin, or is the same host and port upgraded from `http:` to `https:`. It follows at most 3 hops with the same headers.
-- A GET follows 301, 302, 303, 307 and 308. A POST (retry, cancel, play) follows only 307 and 308, which keep the method. The origin check comes first (a redirect to another origin always gets the "Redirected to <host>" error). A same-origin 301, 302 or 303 answer to a POST throws `new GitLabError('GitLab answered with a redirect — the action was not sent again', status, 'redirect')`, so an action never runs twice (finding F15).
+- A GET follows only 301, 302, 303, 307 and 308; any other 3xx is an HTTP error, whatever its `Location` says, and nothing is requested from that location (finding F25). A POST (retry, cancel, play) follows only 307 and 308, which keep the method. The origin check comes first (a redirect to another origin always gets the "Redirected to <host>" error). Any other same-origin 3xx answer with a `Location` to a POST (301, 302, 303, 300, 304 …) throws `new GitLabError('GitLab answered with a redirect — the action was not sent again', status, 'redirect')`, so an action never runs twice (finding F15).
 - Any other redirect throws `new GitLabError('Redirected to <target host> — the token is not sent there; SSO or Cloudflare Access may be in the way', status, 'redirect')`.
 - More than 3 hops throws `'Too many redirects'` with kind `'redirect'`.
 
@@ -288,7 +288,8 @@ export interface MergeRequestDetail {
   approvedBy: GlUser[] | undefined;            // undefined when approvals could not be read
   fetchedAt: number;
 }
-/** The merge request first (its errors reject), then commits, approvals and jobs in parallel. */
+/** The merge request first (its errors reject), then commits, approvals and jobs in parallel. Entries that aren't objects are
+ *  dropped from commits, jobs, approvedBy, mr.reviewers and mr.assignees, and mr.labels keeps only strings (finding F27). */
 export function loadMergeRequestDetail(client: GitLabClient, ref: MergeRequestRef): Promise<MergeRequestDetail>;
 
 export function overviewKey(accountId: string, projectId: number, iid: number): string;      // `${accountId}:${projectId}:${iid}`
@@ -340,11 +341,15 @@ export function mergeStatusLine(key: string, mr: GlMergeRequestDetail): { text: 
 export function escapeHtml(s: string): string;
 /**
  * The only way an href is built, for description links and for URLs from GitLab data (web_url and so on).
- * new URL(raw.trim(), baseUrl + '/'); keeps http:, https:, or mailto: with the query removed (a mailto whose address contains %3F or %26, any case, is rejected); a raw value
+ * new URL(raw.trim(), baseUrl + '/'); keeps http:, https:, or mailto: with the query removed (a mailto whose address contains %3F, %26, %0D or %0A, any case, is rejected); a raw value
  * that doesn't start with a scheme and resolves off the base URL's origin (`//evil`, `/\evil`, `\\evil`) is rejected;
  * `#…` fragments pass as they are. Returns url.href, or undefined when rejected (then no href is written).
  */
 export function safeHref(raw: string, baseUrl: string): string | undefined;
+/** safeHref whose result is on the account's own origin, else undefined (findings F20, F29). Used for every link built
+ *  from GitLab data (page links, Open in GitLab in the tree, notification buttons); description links keep safeHref.
+ *  Origin only (scheme, host, port): a sub-path is not enforced, and an http:// account gets no links to https:// pages. */
+export function accountHref(raw: string, baseUrl: string): string | undefined;
 /** The §7.6 gate, as a pure function (finding F16). undefined = ignore the message. */
 export type AcceptedMessage = { type: 'ready' } | { type: 'refresh' } | { type: 'openJobLog'; jobId: number } | { type: 'updateToken' };
 export function acceptMessage(msg: unknown, state: { jobIds: ReadonlySet<number>; errorKind?: LoadErrorKind; removed: boolean }): AcceptedMessage | undefined;
@@ -420,7 +425,7 @@ export class MergeRequestOverview implements vscode.Disposable {
 - **Library:** `sanitize-html` ≥ 2.12.1 (CVE-2024-21501), with `allowProtocolRelative: false` and `nestingLimit: 100`.
 - **Links:**
   - Every `href` goes through `safeHref(raw, baseUrl)` (§7.5). When it returns undefined, the `<a>` keeps its text and loses its `href`.
-  - This means only `http`, `https`, a query-less `mailto` (rejected when its address contains `%3F` or `%26`, any case) and `#…` survive. A relative `href` such as `/acme/api/-/issues/1` becomes absolute on the instance. `//evil.example`, `/\evil.example` and `\\evil.example` are dropped, as are `javascript:`, `data:`, `vbscript:`, `command:`, `file:` and `vscode:`.
+  - This means only `http`, `https`, a query-less `mailto` (rejected when its address contains `%3F`, `%26`, `%0D` or `%0A`, any case) and `#…` survive. A relative `href` such as `/acme/api/-/issues/1` becomes absolute on the instance. `//evil.example`, `/\evil.example` and `\\evil.example` are dropped, as are `javascript:`, `data:`, `vbscript:`, `command:`, `file:` and `vscode:`.
   - Each link gets `rel="noopener noreferrer"`.
 - **Images:**
   - The image URL is `data-src` when `src` starts with `data:` (GitLab's lazy loading), else `src`.
@@ -675,7 +680,7 @@ Error panel: the heading `⚠ Could not load !<iid>`, then `[<account label>] <m
 | No account matches a `vscode://` link | `No GitLab account for <host>` | none (R11) |
 | URI handler, bad link | `Could not open the link — not a merge request URL` | none |
 | Resolving a project path fails | `Could not open !<iid>: <message>` | none |
-| Open in GitLab refused (the link is not on the account's origin, finding F20) | `Could not open the link: it is not on <account host>` | none |
+| Open in GitLab refused (tree node, job log toolbar or notification button; the link is not on the account's origin, findings F20/F28) | `Could not open the link: it is not on <account host>` | none |
 
 **Account picker** (several accounts on one instance):
 - `placeHolder`: `Select an account for <host>`
@@ -763,7 +768,7 @@ The requests are GETs and safe to repeat. The table covers what the client does 
 - **M2:** Hide the view: no requests (watch the network or add a breakpoint). Show it: it loads, then re-polls. Refresh Merge Requests reloads it.
 - **M3:** A `!510` pipeline shows the inline button. It opens the overview.
 - **M4:** The command with a valid URL, a URL with `/diffs#note_1`, an invalid URL, an unknown host, and two accounts on one instance.
-- **M5:** `open 'vscode://dabz.gitlab-pipelines-multi/mr?url=<encoded>'` from a terminal opens the overview. A bad link shows the error. A link clicked in the Claude Code chat also opens it, if the chat allows `vscode://` links.
+- **M5:** `open 'vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded>'` from a terminal opens the overview. A bad link shows the error. A link clicked in the Claude Code chat also opens it, if the chat allows `vscode://` links.
 - **M6:** The same merge request opened three ways gives one tab. The title updates after the load.
 - **M7:** Refresh timing: it stops when the tab is hidden and when the merge request is merged. Remove the account with the tab open. A double click on Refresh.
 - **M8:** Keyboard only: tab through the overview, open a job log, Show More. Check in light, dark and high-contrast themes.

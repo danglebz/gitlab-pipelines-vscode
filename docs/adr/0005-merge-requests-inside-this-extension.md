@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-02.
+Accepted, 2026-12-02. The publisher clause (`publisher` stays `dabz`) is superseded by [0007](0007-publisher-danglebz.md) on 2026-12-02: the publisher is now `danglebz`, so the extension ID is `danglebz.gitlab-pipelines-multi`. The rest stands.
 
 ## Context
 

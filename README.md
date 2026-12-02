@@ -49,6 +49,14 @@ code --install-extension gitlab-pipelines-multi-*.vsix
 
 The glob matches every .vsix in this folder, so delete older ones first.
 
+**Updating from `dabz.gitlab-pipelines-multi`.** The publisher was renamed, so the extension ID is now `danglebz.gitlab-pipelines-multi`. VS Code keeps accounts and tokens per extension ID, so the new extension starts with none, and installing it doesn't remove the old one. Both register the same commands, so uninstall the old one first, reload VS Code, then add your accounts again (see Adding an account below):
+
+```bash
+code --uninstall-extension dabz.gitlab-pipelines-multi
+```
+
+You only need to do this once.
+
 ## Adding an account
 
 1. Open the **GitLab Pipelines** view in the Activity Bar and click **Add Account**, or run `GitLab Pipelines: Add Account` from the Command Palette.
@@ -86,13 +94,13 @@ https://gitlab.example.com/acme/api/-/merge_requests/510
 **From a link.** The extension handles links in this format:
 
 ```text
-vscode://dabz.gitlab-pipelines-multi/mr?url=<encoded merge request URL>
+vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded merge request URL>
 ```
 
 The `url` value is the merge request URL with every reserved character percent-encoded. The merge request above becomes:
 
 ```text
-vscode://dabz.gitlab-pipelines-multi/mr?url=https%3A%2F%2Fgitlab.example.com%2Facme%2Fapi%2F-%2Fmerge_requests%2F510
+vscode://danglebz.gitlab-pipelines-multi/mr?url=https%3A%2F%2Fgitlab.example.com%2Facme%2Fapi%2F-%2Fmerge_requests%2F510
 ```
 
 Open it from a terminal (`open '<link>'` on macOS) or from any app that opens `vscode://` links, such as a browser page or a chat message. VS Code may ask you to confirm before it opens the link. It then behaves like a pasted URL, with two differences:
