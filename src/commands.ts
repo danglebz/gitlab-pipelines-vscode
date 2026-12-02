@@ -6,7 +6,7 @@ import { getConfig, updateSetting, type StatusFilter } from './config.ts';
 import { LOG_SCHEME, type JobLogProvider } from './jobLog.ts';
 import { dashboardUrl, isMergeRequestUrl, matchMergeRequestUrl, mergeRequestUrlFromUri, type UrlMatch } from './mergeRequest.ts';
 import type { MergeRequestOverview } from './mrOverview.ts';
-import { safeHref } from './mrPage.ts';
+import { accountHref } from './mrPage.ts';
 import { MR_VIEW_ID, type MergeRequestTree, type MrNode } from './mrTree.ts';
 import { VIEW_ID, type JobNode, type Node, type PipelineNode, type PipelineTree, type ProjectNode } from './tree.ts';
 import { mergeRequestIidFromRef, neutralizeLinks } from './util.ts';
@@ -341,22 +341,7 @@ async function hideProject(node: ProjectNode): Promise<void> {
   if (pick === open) void vscode.commands.executeCommand('workbench.action.openSettings', 'gitlabPipelines.excludeProjects');
 }
 
-/**
- * The URL to hand to the browser for a link of an account, or undefined. It is the result of `safeHref` (http or https only,
- * resolved against the account's base URL) and it must be on the account's own origin: a `web_url` that GitLab sent, or that
- * a hostile server or proxy rewrote, never opens another host, scheme or port.
- */
-function accountHref(raw: string, baseUrl: string): string | undefined {
-  const href = safeHref(raw, baseUrl);
-  if (!href) return undefined;
-  try {
-    return new URL(href).origin === new URL(baseUrl).origin ? href : undefined;
-  } catch {
-    return undefined; // a bare `#fragment`, which has no origin of its own
-  }
-}
-
-/** Opens `url` for the account when `accountHref` accepts it. No url (the node has no link) does nothing; a refused one says so, and does not repeat it. */
+/** Opens `url` for the account when `accountHref` (src/mrPage.ts: http or https on the account's own origin) accepts it. No url (the node has no link) does nothing; a refused one says so, and does not repeat it. */
 function openAccountLink(acc: Account, url: string | undefined): void {
   if (!url) return;
   const href = accountHref(url, acc.baseUrl);
