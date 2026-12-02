@@ -2,14 +2,13 @@
 
 ## Supported versions
 
-Only the latest version gets security fixes. The extension ships as a `.vsix` file and doesn't update itself, so when a fix is released, run `make update` or install the new `.vsix`. The Extensions view shows which version you have.
+Only the latest version gets security fixes. The extension ships as a `.vsix` file and doesn't update itself, so when a fix is released, install the new `.vsix` from the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), or run `make update` if you installed from source. The Extensions view shows which version you have.
 
 ## Reporting a vulnerability
 
 Report it privately. Never in a public issue, and don't post the details in a shared chat channel.
 
-- Use the **Report a vulnerability** button on the [Security page of the public repository](https://github.com/danglebz/gitlab-pipelines-vscode/security) (GitHub private vulnerability reporting), or
-- if you have access to the project's GitLab, open a **confidential** issue there.
+Use the **Report a vulnerability** button on the [Security page of the repository](https://github.com/danglebz/gitlab-pipelines-vscode/security) (GitHub private vulnerability reporting). The report is visible only to the repository's maintainers.
 
 Include:
 
@@ -59,4 +58,4 @@ Never put a real token, a job log that contains secrets, or an internal URL in t
 - Text from GitLab reaches the overview page only through `escapeHtml` (the description through `sanitizeDescription`), and every `href` on it comes from `safeHref`.
 - Add Account never takes a host or URL from a `vscode://` link or a pasted merge request URL.
 - Write actions stay gated on `;rw;` in the tree item's `contextValue` and on `gitlabPipelines.confirmActions`.
-- CI runs SAST and secret detection on every pipeline. Don't merge with findings you haven't looked at.
+- GitHub secret scanning and push protection are on for the repository. Don't push past a push protection warning, and don't dismiss a secret scanning alert you haven't looked at.

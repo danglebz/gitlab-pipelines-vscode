@@ -33,7 +33,7 @@ Not affiliated with or endorsed by GitLab Inc.
 
 ## Install
 
-1. Download `gitlab-pipelines-multi-<version>.vsix` from the project's GitLab Releases page.
+1. Download `gitlab-pipelines-multi-<version>.vsix` from the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases) on GitHub: open the latest release and download the `.vsix` under Assets.
 2. Install it, with the version number of the file you downloaded:
 
    ```bash
@@ -164,7 +164,7 @@ Merge requests add only GET requests, and only while you look at them:
 ## Development
 
 The build steps, test commands, commit and release rules, CI jobs and a map of the code are in `CONTRIBUTING.md` in the source repository.
-Bugs and feature requests go to the [Issues](https://github.com/danglebz/gitlab-pipelines-vscode/issues) of the public copy at [danglebz/gitlab-pipelines-vscode](https://github.com/danglebz/gitlab-pipelines-vscode).
+Bugs and feature requests go to the [Issues](https://github.com/danglebz/gitlab-pipelines-vscode/issues) of the project on GitHub, [danglebz/gitlab-pipelines-vscode](https://github.com/danglebz/gitlab-pipelines-vscode).
 
 ## License and security
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-02. Supersedes [0001](0001-no-repository-field.md), including the parts that stayed after the Marketplace listing was dropped.
+Accepted, 2026-12-02. Supersedes [0001](0001-no-repository-field.md), including the parts that stayed after the Marketplace listing was dropped. Its premise that GitLab stays the origin, with the GitHub repository as a copy synced by hand, is superseded by [0009](0009-move-to-github.md) on 2026-12-03: the GitHub repository is now the home and the only repository. The manifest fields, the README links, `LICENSE.md` and the package script it sets stand.
 
 ## Context
 
@@ -36,7 +36,7 @@ Alternatives considered:
 - GitHub has `main` and its tags only. It is synced by hand after each merge, and after the release commit has been pulled, so it lags between a merge and the sync. Feature branches are never on GitHub, and the `#readme` homepage link shows `main`.
 - The sync lives in one maintainer's clone, in `.git/github-sync/` (the script, the author mapping and the word replacements). They are not in the repository. Nobody else can sync, and if that clone is lost the rules must be rewritten. The working repository must never be pushed to GitHub, because its history still has the internal names and addresses.
 - Everything on `main` becomes public at the next sync, not only what ships in the `.vsix`: specs, ADRs, tests and CI configuration too. The rule that nothing mentions internal hostnames, home paths or company names now covers the whole tree. The sync script stops if it still finds internal company words after the rewrite, which is a safety net, not a substitute for writing clean.
-- No internal hostname enters the package. The three new fields hold GitHub URLs, `LICENSE.md` has no hostname, and the acceptance test that looks for the origin remote's host in every packaged file keeps guarding this.
+- No internal hostname enters the package. The three new fields hold GitHub URLs, `LICENSE.md` has no hostname, and an acceptance test lets the packaged files name only an allowlist of public hosts (github.com, example hosts, a few well-known public sites); locally it also checks the hosts of any non-public git remote.
 - The package script no longer has `--allow-missing-repository` or `--skip-license`. If someone removes `repository`, or the `!LICENSE.md` line from `.vscodeignore`, `vsce package` asks "Do you want to continue? [y/N]" in a terminal; in CI (no TTY) it only warns and still packages. So the acceptance tests for the manifest, the package script and the file list are what catch such a removal.
 - The README still uses only absolute links and `#` anchors, and no images, and the tests still check it. Its old reason is gone: with a `repository`, `vsce` rewrites a relative link against the GitHub repository instead of failing. Relaxing the rule would be a separate decision.
 - `LICENSE.md` ships with the `.vsix`, so the package now has seven files, and 0002's list and the test that checks it change with this. The text of `LICENSE.md` isn't changed here. It was written before the repository was public, and its wording about access to the source repository may need another look.

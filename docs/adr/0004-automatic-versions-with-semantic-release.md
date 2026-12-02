@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-25. Supersedes [0003](0003-one-version-per-feature-branch.md).
+Accepted, 2026-11-25. Supersedes [0003](0003-one-version-per-feature-branch.md). The release mechanics are superseded by [0009](0009-move-to-github.md) on 2026-12-03: the `release` job now runs on GitHub Actions, authenticates with GitHub instead of the `GITLAB_TOKEN` variable, and publishes a GitHub Release with the `.vsix` attached, not a GitLab Release with the Package Registry. The rest stands: semantic-release, Conventional Commits, the bump rules and the changelog format.
 
 ## Context
 

@@ -36,6 +36,14 @@ To try a change in your own VS Code, run `make install`: it builds the `.vsix` a
 - `src/mrTree.ts`: the Merge Requests view's TreeDataProvider
 - `src/mrOverview.ts`: the overview tabs, one webview panel per merge request, with their refresh timers
 
+## Branches and pull requests
+
+The project lives on GitHub, at [danglebz/gitlab-pipelines-vscode](https://github.com/danglebz/gitlab-pipelines-vscode) (ADR 0009 in `docs/adr/`). Work on a branch, push it, and open a pull request into `main`. CI runs on the pull request; merge it once the checks pass.
+
+Commits are authored as `DABz <3079508+danglebz@users.noreply.github.com>`, a GitHub noreply address, so no personal address enters the history. Set it in your clone with `git config user.name` and `git config user.email`.
+
+The repository is public, so everything on `main` is, not only the files in the `.vsix`. Keep internal hostnames, home paths and company names out of every file, not just the package.
+
 ## Commits and releases
 
 Releases are automatic. Don't edit `version` in `package.json` or add `CHANGELOG.md` entries by hand.
@@ -54,20 +62,19 @@ When commits reach `main`, the `release` job runs semantic-release (`release.con
 1. adds the entry to `CHANGELOG.md` and sets `version` in `package.json`
 2. builds the `.vsix`
 3. commits both files to `main` as `chore(release): X.Y.Z [skip ci]` and tags `vX.Y.Z`
-4. creates a GitLab Release with the `.vsix` attached (kept in the project's Package Registry)
+4. creates a GitHub Release with the `.vsix` attached
 
-Pull `main` after a release before you start the next branch. To install a released version, download the `.vsix` from the GitLab Release, or check out its tag and run `make install`.
-
-The `release` job needs the CI/CD variable `GITLAB_TOKEN`, masked and protected: a project access token with the Maintainer role and the `api` and `write_repository` scopes. Project access tokens expire after a year at most, so renew it before then.
+Pull `main` after a release before you start the next branch. To install a released version, download the `.vsix` from its entry on the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), or check out its tag and run `make install`.
 
 ## CI
 
-`.gitlab-ci.yml` runs `typecheck`, `lint`, `test`, `commitlint` (branches only), SAST and secret detection in parallel, then `package`, which keeps the `.vsix` as an artifact for 30 days. On `main`, `release` runs last.
+GitHub Actions runs one workflow, `.github/workflows/ci.yml`. The steps every job shares (pnpm, Node from `.nvmrc`, the dependency install) are in `.github/actions/setup/`.
 
-## Public copy on GitHub
+- `typecheck`, `lint` and `test` run on every push to a branch and on every pull request.
+- `commitlint` runs on pull requests only and checks every commit of the pull request.
+- `package` runs after those three pass. It builds the `.vsix` and keeps it as a workflow artifact for 30 days.
+- `release` runs on pushes to `main`, after `typecheck`, `lint`, `test` and `package`. When no commit since the last tag is a `fix`, a `feat` or a breaking change, it ends with "no relevant changes" and releases nothing.
 
-The extension's public home is the GitHub copy [danglebz/gitlab-pipelines-vscode](https://github.com/danglebz/gitlab-pipelines-vscode) (ADR 0008 in `docs/adr/`). Development, CI and releases stay on GitLab. The copy has `main` and its tags only, with a rewritten history, so never push the working repository to GitHub and don't add a GitHub remote to push to by hand.
+The `release` job uses the built-in `GITHUB_TOKEN` with `contents: write`, so there is no secret to store or renew. It does mean `main` must accept pushes from GitHub Actions: if you add branch protection or a ruleset to `main`, let Actions bypass it, or the release commit and the tag can't be pushed.
 
-After a merge, once the release commit is pulled, the maintainer syncs it from their clone with `.git/github-sync/sync.sh`. The script rewrites a copy of `main`, stops if the copy still contains internal names, and pushes `main` and the tags. `--dry-run` rewrites and verifies without pushing; `--check` also runs `pnpm check` in the rewritten copy.
-
-Everything on `main` is public after a sync, not only the files in the `.vsix`. Keep internal hostnames, home paths and company names out of every file, not just the package.
+Third-party actions are pinned to a commit SHA, with the version in a comment. Update the SHA and the comment together.
