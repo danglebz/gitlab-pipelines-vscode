@@ -55,7 +55,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     mrView.onDidChangeVisibility((e) => mrTree.setVisible(e.visible)),
     statusBar,
     ...registerCommands({ store, dashboard, tree, logs, overview, mrTree }),
-    // `vscode://dabz.gitlab-pipelines-multi/mr?url=<merge request URL>` (activation event `onUri`).
+    // `vscode://danglebz.gitlab-pipelines-multi/mr?url=<merge request URL>` (activation event `onUri`).
     vscode.window.registerUriHandler({ handleUri: (uri) => openMergeRequestFromUri({ store, overview }, uri) }),
     store.onDidChange(syncContext),
     vscode.workspace.onDidChangeConfiguration((e) => {

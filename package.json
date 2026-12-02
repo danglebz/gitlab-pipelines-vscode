@@ -3,7 +3,7 @@
   "displayName": "GitLab Pipelines (Multi-Instance)",
   "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications",
   "version": "0.2.5",
-  "publisher": "dabz",
+  "publisher": "danglebz",
   "private": true,
   "license": "UNLICENSED",
   "icon": "media/icon.png",
