@@ -19,7 +19,7 @@ The project has two READMEs.
 
 - `README.md` at the root stays the user guide and the Details page. It ships in the `.vsix`, and every rule the tests check for it still applies.
 - `.github/README.md` is the repository's front page. When a repository has a README in `.github/`, GitHub shows that one instead of the one at the root. It has a logo, status badges, an overview, install and quick start steps, a map of the documentation, development steps, the release flow, the security contact and the license. It links to the user guide for everything about using the extension.
-- `.github/README.md` uses absolute URLs, so its links and images work wherever GitHub renders it. Its badges come from shields.io: the CI and CodeQL workflow status, the OpenSSF Scorecard score and the license. It isn't in the `.vscodeignore` allowlist, so it never ships.
+- `.github/README.md` uses absolute URLs, so its links and images work wherever GitHub renders it. Its badges come from shields.io, in two rows: health first (CI and CodeQL workflow status, the OpenSSF Scorecard score), then facts about the project (latest release, the VS Code version from `engines.vscode` in `package.json`, Conventional Commits, the license). It isn't in the `.vscodeignore` allowlist, so it never ships.
 
 Alternatives considered:
 

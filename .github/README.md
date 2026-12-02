@@ -14,6 +14,10 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/danglebz/gitlab-pipelines-vscode/ci.yml?branch=main&label=CI&logo=github)](https://github.com/danglebz/gitlab-pipelines-vscode/actions/workflows/ci.yml)
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/danglebz/gitlab-pipelines-vscode/codeql.yml?branch=main&label=CodeQL&logo=github)](https://github.com/danglebz/gitlab-pipelines-vscode/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/danglebz/gitlab-pipelines-vscode?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/danglebz/gitlab-pipelines-vscode)
+
+[![Latest release](https://img.shields.io/github/v/release/danglebz/gitlab-pipelines-vscode?sort=semver&label=release)](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest)
+[![VS Code](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanglebz%2Fgitlab-pipelines-vscode%2Fmain%2Fpackage.json&query=%24.engines.vscode&label=VS%20Code&color=007ACC)](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md#requirements)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/en/v1.0.0/)
 [![License: proprietary](https://img.shields.io/badge/license-proprietary-blue)](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md)
 
 [Install](#install) · [User guide](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md) · [Changelog](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/CHANGELOG.md) · [Report a bug](https://github.com/danglebz/gitlab-pipelines-vscode/issues/new) · [Security](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/SECURITY.md)
