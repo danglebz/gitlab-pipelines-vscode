@@ -275,4 +275,6 @@ The source code is on GitHub, at [danglebz/gitlab-pipelines-vscode](https://gith
 
 ## License
 
-Proprietary, all rights reserved. The terms are in [LICENSE.md](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md), which also ships with the extension.
+[MIT](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md). The license text also ships with the extension.
+
+GitLab is a trademark of GitLab Inc. This extension is not affiliated with or endorsed by GitLab Inc.
