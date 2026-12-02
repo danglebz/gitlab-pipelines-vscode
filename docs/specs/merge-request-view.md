@@ -770,5 +770,5 @@ The requests are GETs and safe to repeat. The table covers what the client does 
 - **M4:** The command with a valid URL, a URL with `/diffs#note_1`, an invalid URL, an unknown host, and two accounts on one instance.
 - **M5:** `open 'vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded>'` from a terminal opens the overview. A bad link shows the error. A link clicked in the Claude Code chat also opens it, if the chat allows `vscode://` links.
 - **M6:** The same merge request opened three ways gives one tab. The title updates after the load.
-- **M7:** Refresh timing: it stops when the tab is hidden and when the merge request is merged. Remove the account with the tab open. A double click on Refresh.
+- **M7:** Refresh timing: it stops when the tab is hidden and when the merge request is merged. Remove the account with the tab open. A double click on Refresh. While a refresh runs, `<main>` carries `aria-busy="true"` and loses it after (finding F31).
 - **M8:** Keyboard only: tab through the overview, open a job log, Show More. Check in light, dark and high-contrast themes.
