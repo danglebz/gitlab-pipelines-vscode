@@ -14,9 +14,9 @@
 // Nothing is mocked: the real vsce and the real files are used.
 // All I/O happens inside the test bodies; the S2 package list is computed once and shared.
 //
-// CI runs `pnpm test` in a herokuish `/app` copy of the repo with Node 26, where `.git` may be missing.
-// So no test here may depend on git, except the one AC-6 check on the host of the `origin` remote,
-// which skips itself (with a reason) when there is no repository or no remote.
+// CI (GitHub Actions, ADR 0009) checks the repository out with its `.git`, but a copy of the sources (an exported archive, a
+// copy in a container) may have none. So no test here may depend on git, except the one AC-6 check on the hosts of the
+// repository's remotes, which skips itself (with a reason) when there is no repository or no remote besides the public one.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -266,8 +266,89 @@ function decodePng(file: Buffer): { width: number; height: number; rgba: Uint8Ar
 }
 
 // ---------------------------------------------------------------------------------------------
-// The host of the git origin remote (AC-6, review finding F23)
+// Hosts the package may name (AC-6)
 // ---------------------------------------------------------------------------------------------
+
+/** The extension bundle, the one file that carries third-party code. */
+const BUNDLE = 'dist/extension.js';
+
+/**
+ * AC-6 keeps the internal GitLab hostname out of the package. Since the move to GitHub (ADR 0008, ADR 0009) the origin remote is the
+ * public github.com, which the package names on purpose, so "the host of origin" no longer tells the internal host apart. The rule is
+ * an explicit allowlist instead: any host a packaged file names that is not listed here, nor reserved for examples, fails the test.
+ * The allowlist is written from the ADRs and from what is known to ship, never from `git remote`. A new public host needs a line here,
+ * with its reason.
+ */
+const ALLOWED_HOSTS: Array<{ host: string; files: 'all' | string[]; why: string }> = [
+  { host: 'github.com', files: 'all', why: 'the public home: package.json repository, bugs and homepage, and the README links (ADR 0008, 0009); also a link in a bundled dependency' },
+  { host: 'keepachangelog.com', files: ['CHANGELOG.md'], why: 'the changelog format the CHANGELOG says it follows' },
+  { host: 'www.w3.org', files: ['media/pipeline.svg', BUNDLE], why: 'the SVG namespace declaration; a spec link in a comment of a bundled dependency (development bundle)' },
+  // The bundle comes in two kinds: `pnpm build` (development, keeps the comments of bundled dependencies) and `node esbuild.mjs --production`
+  // (minified, strips them). `pnpm package` builds the production one, `pnpm check` may run against either, so every host that either kind
+  // contains is listed. They are the sites named by comments and warnings in sanitize-html, htmlparser2, entities and postcss.
+  { host: 'developer.mozilla.org', files: [BUNDLE], why: 'a documentation link in a comment of a bundled dependency (development bundle)' },
+  { host: 'dom.spec.whatwg.org', files: [BUNDLE], why: 'a spec link in comments of a bundled dependency (development bundle)' },
+  { host: 'evilmartians.com', files: [BUNDLE], why: 'a link in a warning of the bundled postcss library' },
+  { host: 'www.w3ctech.com', files: [BUNDLE], why: 'a link in a warning of the bundled postcss library' },
+  { host: 'relative-site', files: [BUNDLE], why: "the placeholder base URL of the bundled sanitize-html library (not a real host)" },
+];
+
+/** RFC 2606 and RFC 6761 reserve these names for examples and tests: they can never be an internal host, so a document may use them freely. */
+const RESERVED_EXAMPLE_DOMAINS = ['example.com', 'example.net', 'example.org'];
+const RESERVED_TLDS = new Set(['example', 'invalid', 'localhost', 'test']);
+
+function isReservedHost(host: string): boolean {
+  return RESERVED_EXAMPLE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)) || RESERVED_TLDS.has(host.split('.').at(-1) ?? '');
+}
+
+/** Whole-host match, never a suffix or a substring: `github.com.evil.net` and `evil.github.com` are not `github.com`. */
+function isAllowedHost(host: string, file: string): boolean {
+  return isReservedHost(host) || ALLOWED_HOSTS.some((entry) => entry.host === host && (entry.files === 'all' || entry.files.includes(file)));
+}
+
+/** A host that is allowed in every file: the hosts a git remote may have without being a leak. */
+function isPublicHost(host: string): boolean {
+  return isReservedHost(host) || ALLOWED_HOSTS.some((entry) => entry.host === host && entry.files === 'all');
+}
+
+/** URI schemes whose "authority" is not a network host: for `vscode://publisher.extension/path` it is the extension ID. Only that prefix is dropped, since a link's query can hold a real URL. */
+const NON_NETWORK_URI = /\b(?:vscode|vscode-insiders|file|data|command):\/\/[^\s/?#)>\]"'`\\]*/gi;
+
+/**
+ * Common top-level domains for the `@host` and bare-name scans, which would otherwise read any `word.word` in the bundle's tables or in
+ * prose as a host. The RFC 2606 ones are in the list so that `gitlab.example` is read, then allowed. URLs need no list: any host is read.
+ */
+const KNOWN_TLDS = 'com|org|net|io|dev|app|co|cloud|ai|me|xyz|sg|th|uk|us|eu|de|jp|info|biz|tech|site|online|gov|edu|internal|local|corp|lan|intranet|home|example|invalid|localhost|test';
+
+/**
+ * Every host a text names, lower-case: in network URLs (`https://user:token@host:port/path`, also percent-encoded as in the query of a
+ * link), in `user@host` and `git@host:path` forms and, with `bare`, as dotted names in prose (`see host.example.net`). The bare scan is for
+ * text files: minified code is full of `a.b.c` property chains that look like hosts, so the bundle is scanned for URLs and `@host` only.
+ * The `@host` and bare scans only know common top-level domains (`KNOWN_TLDS`); the URL scan reads any host. Hosts that are not valid DNS names (`${e}` in a template string) are ignored.
+ */
+function hostsNamedIn(raw: string, { bare }: { bare: boolean }): string[] {
+  const text = raw.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+  const hosts = new Set<string>();
+  const add = (candidate: string) => {
+    const host = candidate.toLowerCase();
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(host)) hosts.add(host);
+  };
+  const withoutUrls = text.replace(NON_NETWORK_URI, ' ').replace(/\b[a-z][a-z0-9+.-]*:\/\/([^\s/?#)>\]"'`\\]*)[^\s)>\]"'`\\]*/gi, (_whole, authority: string) => {
+    add(authority.slice(authority.lastIndexOf('@') + 1).split(':')[0]);
+    return ' ';
+  });
+  for (const match of withoutUrls.matchAll(new RegExp(`[\\w.+-]+@((?:[a-z0-9-]+\\.)+(?:${KNOWN_TLDS}))(?![\\w-])`, 'gi'))) add(match[1]);
+  if (bare) {
+    const prose = new RegExp(`(?<![\\w.@/-])((?:[a-z0-9-]+\\.)*[a-z0-9-]{3,}\\.(?:${KNOWN_TLDS}))(?![\\w-])`, 'gi');
+    for (const match of withoutUrls.matchAll(prose)) add(match[1]);
+  }
+  return [...hosts].sort();
+}
+
+/** Text files are scanned for bare host names too; the bundle and the PNG only for URLs and `@host`. */
+function hostsInPackagedFile(file: string): string[] {
+  return hostsNamedIn(readFileSync(join(ROOT, file)).toString('latin1'), { bare: /\.(md|json|svg)$/.test(file) });
+}
 
 /**
  * The hostname in a git remote URL, lower-case: no scheme, no `user:token@`, no port, no path.
@@ -282,20 +363,44 @@ function hostOfRemote(remote: string): string | undefined {
 }
 
 /**
- * The host of `git remote get-url origin`, or undefined when there is no git repository, no `origin` remote or no git.
- * Only the host leaves this function: CI remotes carry a job token, so the URL and git's error text are never returned or printed.
+ * The hosts of every remote this clone has (`remote.<name>.url` and `pushurl`), or an empty list when there is no git repository, no
+ * remote or no git. Only hosts leave this function: a remote URL can carry a token, so URLs and git's error text are never returned
+ * or printed.
  */
-function originHost(): string | undefined {
-  const result = spawnSync('git', ['remote', 'get-url', 'origin'], {
+function remoteHosts(): string[] {
+  const result = spawnSync('git', ['config', '--local', '--get-regexp', '^remote\\..*\\.(push)?url$'], {
     cwd: ROOT,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
     timeout: 10_000,
-    // Never find a repository above ROOT: a copy of the sources must not borrow the remote of whatever directory holds it.
+    // Never find a repository above ROOT: a copy of the sources must not borrow the remotes of whatever directory holds it.
     env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(ROOT) },
   });
-  if (result.error || result.status !== 0) return undefined;
-  return hostOfRemote(result.stdout);
+  if (result.error || result.status !== 0) return [];
+  const hosts = result.stdout
+    .split('\n')
+    .map((line) => hostOfRemote(line.slice(line.indexOf(' ') + 1)))
+    .filter((host): host is string => host !== undefined);
+  return [...new Set(hosts)];
+}
+
+/** Files git tracks or would add (not the ignored ones: dist, node_modules, .vsix), or an empty list without a git repository. */
+function repositoryFiles(): string[] {
+  const result = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 10_000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(ROOT) },
+  });
+  if (result.error || result.status !== 0) return [];
+  return result.stdout.split('\0').filter((file) => file.length > 0 && existsSync(join(ROOT, file)));
+}
+
+/** Hosts of this clone's remotes that are not public (for example a retired internal GitLab remote kept as a backup). Empty in CI and in a fresh clone. */
+function nonPublicRemoteHosts(): string[] {
+  return remoteHosts().filter((host) => !isPublicHost(host));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -378,7 +483,7 @@ test('AC-6: no packaged file contains a local home path (/Users/)', () => {
 
 test('AC-6: the git remote host is read without user, token, port or path', () => {
   const expected = 'gitlab.example.com';
-  assert.equal(hostOfRemote('https://gitlab-ci-token:s3cr3t@GitLab.Example.com/group/repo.git'), expected);
+  assert.equal(hostOfRemote('https://x-access-token:s3cr3t@GitLab.Example.com/group/repo.git'), expected);
   assert.equal(hostOfRemote('https://user@gitlab.example.com:8443/group/repo.git'), expected);
   assert.equal(hostOfRemote('ssh://git@gitlab.example.com:2222/group/repo.git'), expected);
   assert.equal(hostOfRemote('git@gitlab.example.com:group/repo.git'), expected);
@@ -388,15 +493,64 @@ test('AC-6: the git remote host is read without user, token, port or path', () =
   }
 });
 
-test('AC-6: no packaged file contains the host of the git origin remote', (t) => {
-  const host = originHost();
-  if (host === undefined) {
-    t.skip('there is no git repository, no origin remote or no dotted remote host here (for example the CI /app copy), so there is no host to look for');
+test('AC-6: the host scanner reads hosts from URLs, encoded links, git@ remotes and prose, and the allowlist matches whole hosts only', () => {
+  // `git.acme-corp.net` stands for any host that is not on the allowlist. The real internal host is never written here.
+  const stranger = 'git.acme-corp.net';
+  assert.deepEqual(hostsNamedIn(`See https://GitHub.com/acme/api and http://user:tok@${stranger}:8443/x/y.git.`, { bare: false }), [stranger, 'github.com']);
+  assert.deepEqual(hostsNamedIn(`vscode://pub.ext/mr?url=https%3A%2F%2F${stranger}%2Fa%2Fb`, { bare: false }), [stranger], 'the encoded link is read, and the vscode:// authority is an extension ID, not a host');
+  assert.deepEqual(hostsNamedIn(`git clone git@${stranger}:group/repo.git`, { bare: false }), [stranger]);
+  assert.deepEqual(hostsNamedIn(`Mirrored at ${stranger}.`, { bare: true }), [stranger], 'a host in prose is read in a text file');
+  assert.deepEqual(hostsNamedIn(`Mirrored at ${stranger}.`, { bare: false }), [], 'but not in the bundle, where a.b.c property chains are everywhere');
+  assert.deepEqual(hostsNamedIn('extension.js, package.json, e.test(x) and `https://${e}/x`', { bare: true }), [], 'file names, regex calls and template placeholders are not hosts');
+
+  assert.equal(isAllowedHost('github.com', 'README.md'), true);
+  assert.equal(isAllowedHost('gitlab.example.com', 'README.md'), true, 'RFC 2606 example hosts are allowed');
+  assert.equal(isAllowedHost('app.example.org', 'README.md'), true);
+  assert.equal(isAllowedHost('fragment.invalid', 'dist/extension.js'), true, 'RFC 6761 reserved names are allowed');
+  for (const host of ['github.com.evil.net', 'evil.github.com', 'notgithub.com', 'example.com.evil.net', 'notexample.com', stranger]) {
+    assert.equal(isAllowedHost(host, 'README.md'), false, `${host} must not match the allowlist`);
+  }
+  assert.equal(isAllowedHost('evilmartians.com', 'dist/extension.js'), true, 'a library link is allowed in the bundle');
+  assert.equal(isAllowedHost('evilmartians.com', 'README.md'), false, 'and only there');
+});
+
+test('AC-6: every host a packaged file names is github.com (the project home), an RFC 2606 example host or a listed public host', () => {
+  const files = packagedFiles();
+  const hostsByFile = new Map(files.map((file) => [file, hostsInPackagedFile(file)]));
+  // A scanner that finds nothing would pass this test for the wrong reason.
+  assert.ok(hostsByFile.get('package.json')?.includes('github.com'), 'the scan found no github.com in package.json (repository, bugs, homepage): the scanner is broken');
+  assert.ok(hostsByFile.get('README.md')?.includes('github.com'), 'the scan found no github.com in README.md (Repository, Issues, License links): the scanner is broken');
+  const offenders = files.flatMap((file) => (hostsByFile.get(file) ?? []).filter((host) => !isAllowedHost(host, file)).map((host) => `${file}: ${host}`));
+  assert.deepEqual(offenders, [], 'these hosts are not on the allowlist; if one is a new public host, add it to ALLOWED_HOSTS with its reason, otherwise remove it from the package');
+});
+
+test('AC-6: no packaged file contains the host of any non-public git remote of this clone', (t) => {
+  const hosts = nonPublicRemoteHosts();
+  if (hosts.length === 0) {
+    t.skip('this clone has no git remote besides the public one (or no git repository at all, for example an exported copy of the sources), so there is no private host to look for');
     return;
   }
-  // The host is not printed: the failure message lists file names only.
-  const offenders = packagedFiles().filter((file) => readFileSync(join(ROOT, file)).toString('latin1').toLowerCase().includes(host));
-  assert.deepEqual(offenders, [], 'these packaged files contain the host of the origin remote');
+  // The hosts are not printed: the failure message lists file names only. Substring match, so a host inside minified code or a longer URL is found too.
+  const offenders = packagedFiles().filter((file) => {
+    const content = readFileSync(join(ROOT, file)).toString('latin1').toLowerCase();
+    return hosts.some((host) => content.includes(host));
+  });
+  assert.deepEqual(offenders, [], 'these packaged files contain the host of a non-public git remote');
+});
+
+test('AC-6: no file in the repository contains the host of any non-public git remote of this clone', (t) => {
+  const hosts = nonPublicRemoteHosts();
+  const files = repositoryFiles();
+  if (hosts.length === 0 || files.length === 0) {
+    t.skip('this clone has no git remote besides the public one, or no git repository (for example an exported copy of the sources), so there is no private host to look for');
+    return;
+  }
+  // ADR 0009: the whole repository is public on GitHub, not only the .vsix. The hosts are not printed: the failure message lists file names only.
+  const offenders = files.filter((file) => {
+    const content = readFileSync(join(ROOT, file)).toString('latin1').toLowerCase();
+    return hosts.some((host) => content.includes(host));
+  });
+  assert.deepEqual(offenders, [], 'these files in the repository contain the host of a non-public git remote');
 });
 
 test('AC-6: the shipped LICENSE.md is in the package and names no internal hostname, home path or company', () => {
@@ -404,15 +558,13 @@ test('AC-6: the shipped LICENSE.md is in the package and names no internal hostn
   const text = readFileSync(join(ROOT, 'LICENSE.md')).toString('latin1');
   assert.doesNotMatch(text, /example-corp/i, 'LICENSE.md names the company');
   assert.equal(text.includes('/Users/'), false, 'LICENSE.md has a local home path');
-  // Any host a URL in the licence names must be the public GitHub copy.
-  const hosts = [...text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/@]*@)?([^\s/:?#)>\]"'`]+)/gi)].map((match) => match[1].toLowerCase());
-  assert.deepEqual(hosts.filter((host) => host !== 'github.com'), [], 'LICENSE.md mentions a host other than github.com');
-  // The origin remote's host, when there is one (not printed, so a failure names no host).
-  const host = originHost();
-  if (host !== undefined) assert.equal(text.toLowerCase().includes(host), false, 'LICENSE.md contains the host of the origin remote');
+  // The licence is stricter than the rest of the package: any host it names must be the public GitHub copy.
+  assert.deepEqual(hostsNamedIn(text, { bare: true }).filter((host) => host !== 'github.com'), [], 'LICENSE.md mentions a host other than github.com');
+  // The hosts of this clone's non-public remotes, when it has any (not printed, so a failure names no host).
+  for (const host of nonPublicRemoteHosts()) assert.equal(text.toLowerCase().includes(host), false, 'LICENSE.md contains the host of a non-public git remote');
 });
 
-test('AC-6: the three public-home fields in package.json name only github.com, never the host of the origin remote', () => {
+test('AC-6: the three public-home fields in package.json are https URLs on github.com', () => {
   const manifest = readManifest();
   const urls = [(manifest.repository as { url?: string } | undefined)?.url, (manifest.bugs as { url?: string } | undefined)?.url, manifest.homepage];
   assert.equal(urls.length, 3);
@@ -421,8 +573,6 @@ test('AC-6: the three public-home fields in package.json name only github.com, n
     assert.equal(new URL(url as string).hostname, 'github.com');
     assert.equal(new URL(url as string).protocol, 'https:');
   }
-  const host = originHost();
-  if (host !== undefined) assert.equal(urls.some((url) => (url as string).toLowerCase().includes(host)), false, 'a public-home field holds the host of the origin remote');
 });
 
 test('AC-6: the excludeProjects setting description uses the acme example', () => {
