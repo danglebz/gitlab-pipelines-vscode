@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-02. Supersedes [0001](0001-no-repository-field.md), including the parts that stayed after the Marketplace listing was dropped. Its premise that GitLab stays the origin, with the GitHub repository as a copy synced by hand, is superseded by [0009](0009-move-to-github.md) on 2026-12-03: the GitHub repository is now the home and the only repository. The manifest fields, the README links, `LICENSE.md` and the package script it sets stand.
+Accepted, 2026-12-02. Supersedes [0001](0001-no-repository-field.md), including the parts that stayed after the Marketplace listing was dropped. Its premise that GitLab stays the origin, with the GitHub repository as a copy synced by hand, is superseded by [0009](0009-move-to-github.md) on 2026-12-03: the GitHub repository is now the home and the only repository. The manifest fields, the README links, `LICENSE.md` and the package script it sets stand. The licence terms it kept, proprietary and all rights reserved, became MIT with [0013](0013-marketplace-with-trusted-publishing.md) on 2026-12-03.
 
 ## Context
 

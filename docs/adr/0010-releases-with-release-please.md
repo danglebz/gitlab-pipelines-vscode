@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-03. Supersedes the release tool and flow of [0004](0004-automatic-versions-with-semantic-release.md) (semantic-release, `release.config.mjs`, the release commit pushed straight to `main`, the `## <semver> - <YYYY-MM-DD>` heading) and the choice in [0009](0009-move-to-github.md) to keep semantic-release. These parts stand: Conventional Commits, the `commitlint` job, the bump rules, the `vX.Y.Z` tags, and a GitHub Release with the `.vsix` attached.
+Accepted, 2026-12-03. Supersedes the release tool and flow of [0004](0004-automatic-versions-with-semantic-release.md) (semantic-release, `release.config.mjs`, the release commit pushed straight to `main`, the `## <semver> - <YYYY-MM-DD>` heading) and the choice in [0009](0009-move-to-github.md) to keep semantic-release. These parts stand: Conventional Commits, the `commitlint` job, the bump rules, the `vX.Y.Z` tags, and a GitHub Release with the `.vsix` attached. Extended by [0013](0013-marketplace-with-trusted-publishing.md): after a release, the `publish` job sends the same `.vsix` to the VS Code Marketplace.
 
 ## Context
 

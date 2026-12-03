@@ -77,9 +77,19 @@ Not affiliated with or endorsed by GitLab Inc.
 
 ## Install
 
-The extension is distributed as a `.vsix` file on the project's GitHub Releases page.
+Install it from the Visual Studio Marketplace. In VS Code, open the Extensions view (`Ctrl+Shift+X`, or `Cmd+Shift+X` on macOS), search for `danglebz.gitlab-pipelines-multi` and click **Install**. Or, from a terminal:
 
-1. Open the [latest release](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest) and download `gitlab-pipelines-multi-<version>.vsix` under Assets.
+```bash
+code --install-extension danglebz.gitlab-pipelines-multi
+```
+
+Then [add an account](#getting-started).
+
+### Install from a .vsix
+
+Every version is also attached as a `.vsix` file to its GitHub Release, for a machine that can't reach the Marketplace or to install an exact version.
+
+1. Open the [latest release](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest), or another one on the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), and download `gitlab-pipelines-multi-<version>.vsix` under Assets.
 2. Install it, with the version number of the file you downloaded:
 
    ```bash
@@ -87,11 +97,11 @@ The extension is distributed as a `.vsix` file on the project's GitHub Releases 
    ```
 
    Or, in the Extensions view, open the **…** menu and choose **Install from VSIX…**.
-3. Reload VS Code (**Developer: Reload Window**), then [add an account](#getting-started).
+3. Reload VS Code (**Developer: Reload Window**).
 
 ### Update
 
-The extension doesn't update itself. To update, install the newer `.vsix` the same way and reload. Your accounts stay. New versions are listed on the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases).
+Installed from the Marketplace, the extension updates like your other extensions, unless you have turned off `extensions.autoUpdate`. A `.vsix` you installed by hand may not update on its own: install the newer `.vsix` the same way and reload. Your accounts stay either way. What changed in each version is in the changelog.
 
 **Updating from `dabz.gitlab-pipelines-multi`.** The publisher was renamed, so the extension ID is now `danglebz.gitlab-pipelines-multi`. VS Code keeps accounts and tokens per extension ID, so the new extension starts with none, and installing it doesn't remove the old one. Both register the same commands, so uninstall the old one first, reload VS Code, then add your accounts again (see Getting started below):
 
@@ -261,7 +271,6 @@ Merge requests add only GET requests, and only while you look at them:
 - Merge requests are view only: comments show as a count with a link to GitLab, and there are no diffs.
 - In a merge request description, images aren't loaded: each shows as an `Image: …` link that opens in your browser. A description over 256 KB, or with an extreme amount of markup, shows as plain text with a "see it in GitLab" link.
 - A reviewer's ✓ comes from GitLab's approvals API. If an instance doesn't answer it, no ✓ is shown and there is no error.
-- The extension doesn't update itself. Install each new `.vsix` by hand.
 
 ## Support
 
@@ -275,4 +284,6 @@ The source code is on GitHub, at [danglebz/gitlab-pipelines-vscode](https://gith
 
 ## License
 
-Proprietary, all rights reserved. The terms are in [LICENSE.md](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md), which also ships with the extension.
+[MIT](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md). The license text also ships with the extension.
+
+GitLab is a trademark of GitLab Inc. This extension is not affiliated with or endorsed by GitLab Inc.

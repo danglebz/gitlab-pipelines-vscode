@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest version gets security fixes. The extension ships as a `.vsix` file and doesn't update itself, so when a fix is released, install the new `.vsix` from the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), or run `make update` if you installed from source. The Extensions view shows which version you have.
+Only the latest version gets security fixes. Installed from the VS Code Marketplace, the extension updates itself like your other extensions, unless you have turned off `extensions.autoUpdate`. If you installed a `.vsix` by hand, install the new one from the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases) when a fix is released, or run `make update` if you built it from source. The Extensions view shows which version you have.
 
 ## Reporting a vulnerability
 
