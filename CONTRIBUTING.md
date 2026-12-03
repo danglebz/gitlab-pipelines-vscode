@@ -53,9 +53,22 @@ The project lives on GitHub, at [danglebz/gitlab-pipelines-vscode](https://githu
 
 - Changes reach `main` only through a pull request. Nobody pushes to it directly, and it can't be force-pushed or deleted.
 - The `typecheck`, `lint`, `test`, `commitlint` and `package` checks must pass before a pull request can be merged. No approval is required, because the project has one maintainer.
-- The release pull request from Release Please has no checks (see Commits and releases). A repository admin merges it with the ruleset bypass: tick **Merge without waiting for requirements to be met** on GitHub, or run `gh pr merge <number> --merge --admin`.
+- The release pull request from Release Please has no checks (see Commits and releases). A repository admin merges it with the ruleset bypass: tick **Merge without waiting for requirements to be met** on GitHub, or add `--admin` to the merge command below.
 
 Commits are authored as `DABz <3079508+danglebz@users.noreply.github.com>`, a GitHub noreply address, so no personal address enters the history. Set it in your clone with `git config user.name` and `git config user.email`.
+
+Merge a pull request with a merge commit, from the command line:
+
+```bash
+gh pr merge <number> --merge -A 3079508+danglebz@users.noreply.github.com -b ''
+```
+
+Add `--admin` for the release pull request. Both flags matter:
+
+- `-A` makes the noreply address the author of the merge commit. Without it, GitHub uses the account's primary email, which then becomes public. Keep **Keep my email addresses private** on in the account's email settings; GitHub accepts the noreply address only while it is on.
+- `-b ''` leaves the merge commit's body empty. GitHub's default body is the pull request title, and Release Please reads a `feat: …` or `fix: …` title there as a second change, so the changelog lists it twice (this happened in 1.1.0). The repository can't be set to leave it empty: every merge commit setting GitHub allows puts the title in the commit.
+
+On GitHub's page, pick the noreply address under the merge button and clear the message box instead.
 
 The repository is public, so everything on `main` is, not only the files in the `.vsix`. Keep internal hostnames, home paths and company names out of every file, not just the package.
 
