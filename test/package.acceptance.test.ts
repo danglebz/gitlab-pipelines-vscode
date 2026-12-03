@@ -1,6 +1,7 @@
 // Acceptance tests for the private .vsix package: what `vsce` puts in it, what the manifest says,
 // and what the README and CHANGELOG say (AC-1, AC-2, AC-4, AC-6..AC-8, review focus RF-1, RF-2, RF-4, RF-5).
-// The extension is not published anywhere; it ships as a `.vsix` built with `pnpm package`.
+// The extension ships as a `.vsix` built with `pnpm package`. Since ADR 0013 the CI `publish` job also sends that `.vsix` to the
+// VS Code Marketplace, so the manifest carries the listing fields and the README leads its install steps with the Marketplace.
 // Since 2026-12-02 (ADR 0008, which supersedes ADR 0001) the public GitHub copy is the extension's home: the manifest has
 // `repository`, `bugs` and `homepage` on github.com, `LICENSE.md` ships, and the package script no longer skips vsce's checks.
 // A packaging run (`pnpm package`) is checked by hand and is not part of `pnpm test`.
@@ -73,6 +74,9 @@ interface Manifest {
   repository?: unknown;
   bugs?: unknown;
   homepage?: unknown;
+  galleryBanner?: unknown;
+  pricing?: unknown;
+  qna?: unknown;
   scripts?: Record<string, string>;
   contributes?: {
     configuration?: { properties?: Record<string, { markdownDescription?: string }> };
@@ -430,7 +434,7 @@ test('AC-1: the package contains exactly the seven files (the six runtime files 
   assert.equal(listed.length, PACKAGED_FILES.length, `a file is listed twice: ${listed.join(', ')}`);
 });
 
-test('AC-2: the manifest is private to npm and MIT-licensed (ADR 0013), has the icon, points to the GitHub copy with exactly repository, bugs and homepage, and has no store fields', () => {
+test('AC-2: the manifest is private to npm and MIT-licensed (ADR 0013), has the icon, points to the GitHub copy with exactly repository, bugs and homepage, and has its Marketplace listing fields', () => {
   const manifest = readManifest();
   assert.equal(manifest.license, 'MIT');
   assert.equal(manifest.icon, 'media/icon.png');
@@ -440,10 +444,14 @@ test('AC-2: the manifest is private to npm and MIT-licensed (ADR 0013), has the 
   assert.deepEqual(manifest.repository, REPOSITORY);
   assert.deepEqual(manifest.bugs, BUGS);
   assert.equal(manifest.homepage, HOMEPAGE);
-  // Marketplace gallery fields stay out: the extension has no listing.
-  for (const key of ['preview', 'galleryBanner', 'badges', 'qna', 'sponsor', 'pricing']) {
+  // ADR 0013: the Marketplace listing. A stable, free extension whose questions go to the GitHub issues; no badges or sponsor link.
+  assert.deepEqual(manifest.galleryBanner, { color: '#24292f', theme: 'dark' });
+  assert.equal(manifest.pricing, 'Free');
+  assert.equal(manifest.qna, BUGS.url);
+  for (const key of ['preview', 'badges', 'sponsor']) {
     assert.equal(Object.hasOwn(manifest, key), false, `package.json must not have a "${key}" field`);
   }
+  // Only the CI `publish` job publishes (ADR 0013), so no script may publish or log in by hand.
   const scripts = manifest.scripts ?? {};
   assert.equal(Object.hasOwn(scripts, 'marketplace:publish'), false, 'package.json must not have a "marketplace:publish" script');
   const publishing = Object.entries(scripts).filter(([, command]) => /\bvsce\s+(publish|login)\b/.test(command)).map(([name]) => name);
@@ -607,10 +615,16 @@ test('AC-7: the README shows the affiliation notice before its first ## heading'
   assert.ok(readme.slice(0, firstSection).includes(AFFILIATION_NOTICE), `the notice "${AFFILIATION_NOTICE}" must appear above the first ## heading`);
 });
 
-test('AC-7: Install gives the pnpm package build and the code --install-extension line for the .vsix', () => {
+test('AC-7: Install leads with the Marketplace ID, then gives the .vsix from a release and the pnpm package build', () => {
   const install = markdownSection(readShipped('README.md'), /^Install$/, 2);
+  const marketplace = install.indexOf('code --install-extension danglebz.gitlab-pipelines-multi\n');
+  const release = install.indexOf('code --install-extension gitlab-pipelines-multi-<version>.vsix');
+  const build = install.indexOf('code --install-extension gitlab-pipelines-multi-*.vsix');
+  assert.notEqual(marketplace, -1, 'Install lacks `code --install-extension danglebz.gitlab-pipelines-multi`');
+  assert.notEqual(release, -1, 'Install lacks `code --install-extension gitlab-pipelines-multi-<version>.vsix`');
+  assert.notEqual(build, -1, 'Install lacks `code --install-extension gitlab-pipelines-multi-*.vsix`');
+  assert.ok(marketplace < release && release < build, 'Install must give the Marketplace first, then the released .vsix, then the build from source');
   assert.ok(install.includes('pnpm package'), 'Install lacks `pnpm package`');
-  assert.ok(install.includes('code --install-extension gitlab-pipelines-multi-*.vsix'), 'Install lacks `code --install-extension gitlab-pipelines-multi-*.vsix`');
 });
 
 test('AC-7: the README has a "## Development" section', () => {
@@ -620,10 +634,10 @@ test('AC-7: the README has a "## Development" section', () => {
   assert.deepEqual(headings, ['Development']);
 });
 
-test('AC-7: the README does not mention the Marketplace, VSCE_PAT or marketplace:publish', () => {
+test('AC-7: the README does not mention VSCE_PAT or marketplace:publish', () => {
   const readme = readShipped('README.md');
-  assert.doesNotMatch(readme, /marketplace/i, 'the extension is not published to a Marketplace');
-  assert.doesNotMatch(readme, /VSCE_PAT/, 'there is no publish token any more');
+  assert.doesNotMatch(readme, /VSCE_PAT/, 'Trusted Publishing needs no publish token (ADR 0013)');
+  assert.doesNotMatch(readme, /marketplace:publish/, 'there is no publish script: only the CI publish job publishes (ADR 0013)');
 });
 
 test('AC-7: the README has no relative markdown links or images', () => {
@@ -665,10 +679,6 @@ test('AC-8: the CHANGELOG has the 0.2.0, 0.1.2 and 0.1.1 entries, newest first',
 
   const versions = entries.map((entry) => entry.version);
   assert.deepEqual(versions, [...versions].sort((a, b) => compareSemver(b, a)), 'entries must be ordered newest first');
-});
-
-test('AC-8: the CHANGELOG does not mention the Marketplace', () => {
-  assert.doesNotMatch(readShipped('CHANGELOG.md'), /marketplace/i, 'the extension is not published to a Marketplace');
 });
 
 test('AC-8: the first CHANGELOG entry is the version in package.json', () => {

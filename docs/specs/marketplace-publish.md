@@ -1,5 +1,7 @@
 # Spec: Marketplace publishing readiness (0.2.0)
 
+> **Status, 2026-12-03: publishing is back, done differently.** [ADR 0013](../adr/0013-marketplace-with-trusted-publishing.md) publishes every release to the Marketplace from the CI `publish` job, with Trusted Publishing and under the MIT licence. Publisher `danglebz` (ADR 0007), with no `VSCE_PAT`, no `marketplace:publish` script and no `preview` flag. The acceptance criteria below are history. The tests in `test/package.acceptance.test.ts` and `test/release.acceptance.test.ts` hold the current rules.
+
 > **Status, 2026-11-23: Marketplace publishing dropped.** The user decided not to publish. The extension ships as a private `.vsix` from `pnpm package`.
 > - **Still in force:** AC-1 (now six files, no `LICENSE`), AC-4, AC-6, AC-8, AC-9, RF-1, RF-4, RF-5; AC-2 only for `icon`, `private`, `publisher` and no `repository`/`bugs`/`homepage`; AC-7 only for the affiliation notice and no relative links.
 > - **Dropped:** AC-3 (license back to `UNLICENSED`, `LICENSE` removed), AC-5 and the `marketplace:publish` script, the Marketplace parts of AC-2 (`preview`, `galleryBanner`) and AC-7 (Marketplace install, Q & A line, Publishing section), RF-2 and RF-3 as publish checks, threats T1 and T4.
