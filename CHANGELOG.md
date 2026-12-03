@@ -8,7 +8,6 @@ All notable changes to this extension are documented in this file. Versions foll
 ### Added
 
 * license the extension under MIT ([06c4734](https://github.com/danglebz/gitlab-pipelines-vscode/commit/06c4734367ea1d228efd16cc48da07b9e2f425aa))
-* publish to the VS Code Marketplace ([f42cbec](https://github.com/danglebz/gitlab-pipelines-vscode/commit/f42cbec9e9f4bf4b4f649bf19e016c6eafc1d328))
 * publish to the VS Code Marketplace ([db69337](https://github.com/danglebz/gitlab-pipelines-vscode/commit/db69337fd9327ac7a5f38573a04d80a94083969f))
 
 ## 1.0.0 - 2026-12-03
