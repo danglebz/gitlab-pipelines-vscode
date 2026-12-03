@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "publisher": "danglebz",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/danglebz/gitlab-pipelines-vscode.git"
@@ -15,6 +15,12 @@
   },
   "homepage": "https://github.com/danglebz/gitlab-pipelines-vscode#readme",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#24292f",
+    "theme": "dark"
+  },
+  "pricing": "Free",
+  "qna": "https://github.com/danglebz/gitlab-pipelines-vscode/issues",
   "engines": {
     "vscode": "^1.90.0",
     "node": ">=22"
@@ -28,7 +34,12 @@
     "ci",
     "pipeline",
     "self-hosted",
-    "self-managed"
+    "self-managed",
+    "gitlab-ci",
+    "merge-request",
+    "job-log",
+    "devops",
+    "multi-account"
   ],
   "extensionKind": [
     "ui"

@@ -18,7 +18,7 @@
 [![Latest release](https://img.shields.io/github/v/release/danglebz/gitlab-pipelines-vscode?sort=semver&label=release)](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest)
 [![VS Code](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanglebz%2Fgitlab-pipelines-vscode%2Fmain%2Fpackage.json&query=%24.engines.vscode&label=VS%20Code&color=007ACC)](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md#requirements)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/en/v1.0.0/)
-[![License: proprietary](https://img.shields.io/badge/license-proprietary-blue)](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md)
+[![License](https://img.shields.io/github/license/danglebz/gitlab-pipelines-vscode)](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md)
 
 [Install](#install) · [User guide](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md) · [Changelog](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/CHANGELOG.md) · [Report a bug](https://github.com/danglebz/gitlab-pipelines-vscode/issues/new) · [Security](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/SECURITY.md)
 
@@ -43,17 +43,15 @@ If you work with more than one GitLab instance, say your company's, a client's a
 
 You need VS Code 1.90 or later, and a GitLab instance whose REST API your machine can reach with a personal access token.
 
-1. Download `gitlab-pipelines-multi-<version>.vsix` from the [latest release](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest).
-2. Install it:
+Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=danglebz.gitlab-pipelines-multi): search for `danglebz.gitlab-pipelines-multi` in VS Code's Extensions view, or run
 
-   ```bash
-   code --install-extension gitlab-pipelines-multi-<version>.vsix
-   ```
+```bash
+code --install-extension danglebz.gitlab-pipelines-multi
+```
 
-   Or, in VS Code's Extensions view, open the **…** menu and choose **Install from VSIX…**.
-3. Reload VS Code (**Developer: Reload Window**).
+Every version is also attached to its [GitHub Release](https://github.com/danglebz/gitlab-pipelines-vscode/releases) as a `.vsix`, for a machine that can't reach the Marketplace. Download `gitlab-pipelines-multi-<version>.vsix`, then run `code --install-extension gitlab-pipelines-multi-<version>.vsix`, or choose **Install from VSIX…** in the **…** menu of the Extensions view.
 
-The extension doesn't update itself: install each new `.vsix` the same way, and your accounts stay. If you used it under its old ID, `dabz.gitlab-pipelines-multi`, read [Updating from the old ID](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md#update) first.
+If you used it under its old ID, `dabz.gitlab-pipelines-multi`, read [Updating from the old ID](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md#update) first.
 
 To build it from source instead, see [Development](#development).
 
@@ -103,7 +101,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## Releases
 
-Versions follow [Semantic Versioning](https://semver.org/). [Release Please](https://github.com/googleapis/release-please) reads the Conventional Commits on `main` and keeps a release pull request open with the next version and its changelog. Merging that pull request tags `vX.Y.Z` and publishes a [GitHub Release](https://github.com/danglebz/gitlab-pipelines-vscode/releases) with the `.vsix` attached.
+Versions follow [Semantic Versioning](https://semver.org/). [Release Please](https://github.com/googleapis/release-please) reads the Conventional Commits on `main` and keeps a release pull request open with the next version and its changelog. Merging that pull request tags `vX.Y.Z`, publishes a [GitHub Release](https://github.com/danglebz/gitlab-pipelines-vscode/releases) with the `.vsix` attached, and publishes the same `.vsix` to the Visual Studio Marketplace through [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension), so no access token is stored anywhere.
 
 ## Security
 
@@ -111,6 +109,6 @@ Please don't report a vulnerability in a public issue. Use **Report a vulnerabil
 
 ## License
 
-Proprietary, all rights reserved. The source code is public to read, but that grants no license to copy, modify or redistribute it. See [LICENSE.md](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md).
+[MIT](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/LICENSE.md).
 
 GitLab is a trademark of GitLab Inc. This project is not affiliated with or endorsed by GitLab Inc.

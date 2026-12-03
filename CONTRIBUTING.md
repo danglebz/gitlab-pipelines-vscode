@@ -7,7 +7,7 @@ The rules about tokens and about which requests the extension may make are in `S
 
 The project has two READMEs for two different readers (ADR 0011):
 
-- `README.md` is the user guide. It ships in the `.vsix` and is the extension's Details page in VS Code. It is for someone who uses the extension, and the acceptance tests guard it: no relative links or images, no hosts other than github.com and example hosts, the affiliation notice above the first section, and the sections the specs require.
+- `README.md` is the user guide. It ships in the `.vsix` and is the extension's Details page in VS Code and its page on the Marketplace. It is for someone who uses the extension, and the acceptance tests guard it: no relative links or images, no hosts other than github.com and example hosts, the affiliation notice above the first section, and the sections the specs require.
 - `.github/README.md` is the repository's front page on GitHub, which shows it instead of `README.md`. It is for someone who finds the project on GitHub: what it is, how to install it, and how to contribute. It doesn't ship, so it may link to files in the repository.
 
 A change users will notice goes in `README.md`. If it changes the overview, the install steps or the development steps, update `.github/README.md` too.
@@ -78,7 +78,7 @@ The summary becomes a line in the changelog, so write it for the person who read
 A release takes two steps:
 
 1. When a commit that releases reaches `main`, the `release` job opens or updates the release pull request, `chore(main): release X.Y.Z`. It sets `version` in `package.json` and `.release-please-manifest.json` and adds the `CHANGELOG.md` entry. Each later commit that releases updates the same pull request. You can edit the changelog text in it before you merge.
-2. Merge the release pull request when you want to ship. On that push the `release` job tags `vX.Y.Z`, creates the GitHub Release with the same notes, and attaches the `.vsix` built from that commit.
+2. Merge the release pull request when you want to ship. On that push the `release` job tags `vX.Y.Z`, creates the GitHub Release with the same notes, and attaches the `.vsix` built from that commit. Then the `publish` job sends the same `.vsix` to the VS Code Marketplace (ADR 0013).
 
 The release pull request shows no checks: GitHub starts no workflow run for a pull request opened with `GITHUB_TOKEN`. Merging it runs the full CI on `main` before anything is released.
 
@@ -86,7 +86,7 @@ Pull `main` after a release before you start the next branch. To install a relea
 
 ## CI
 
-GitHub Actions runs three workflows. `.github/workflows/ci.yml` builds, tests and releases; the steps its jobs share (pnpm, Node from `.nvmrc`, the dependency install) are in `.github/actions/setup/`. Two more look for security problems, and put what they find under Security → Code scanning:
+GitHub Actions runs three workflows. `.github/workflows/ci.yml` builds, tests, releases and publishes; the steps its jobs share (pnpm, Node from `.nvmrc`, the dependency install) are in `.github/actions/setup/`. Two more look for security problems, and put what they find under Security → Code scanning:
 
 - `codeql.yml` runs CodeQL on the TypeScript sources and on the workflows, on every pull request, on pushes to `main` and weekly. A pull request shows new alerts on its diff.
 - `scorecard.yml` runs OpenSSF Scorecard on pushes to `main`, weekly and when branch protection changes. It publishes the score that the front page's badge shows, so the job must follow Scorecard's [workflow restrictions](https://github.com/ossf/scorecard-action#workflow-restrictions): no `run` steps and no other actions in it.
@@ -97,6 +97,7 @@ The jobs of `ci.yml`:
 - `commitlint` runs on pull requests only and checks every commit of the pull request.
 - `package` runs after those three pass. It builds the `.vsix` and keeps it as a workflow artifact for 30 days.
 - `release` runs on pushes to `main`, after `typecheck`, `lint`, `test` and `package`. It runs Release Please (`release-please-config.json`), which opens or updates the release pull request, or, when that pull request has just been merged, tags the release, creates the GitHub Release and attaches the `.vsix` from the `package` job.
+- `publish` runs only when `release` has just created a release. It publishes that `.vsix` to the VS Code Marketplace (see Publishing to the Marketplace).
 
 The `release` job uses the built-in `GITHUB_TOKEN` with `contents`, `pull-requests` and `issues` write, so there is no secret to store or renew. Two things follow from that:
 
@@ -104,6 +105,23 @@ The `release` job uses the built-in `GITHUB_TOKEN` with `contents`, `pull-reques
 - Actions never pushes to `main`, so the ruleset on `main` needs no exception for it. The release pull request has no checks, so an admin merges it with the ruleset bypass (see Branches and pull requests).
 
 Third-party actions are pinned to a commit SHA, with the version in a comment. Update the SHA and the comment together.
+
+### Publishing to the Marketplace
+
+The extension is on the VS Code Marketplace as `danglebz.gitlab-pipelines-multi` (ADR 0013). Only the `publish` job publishes it. Nobody runs `vsce login` or `vsce publish` by hand, and there is no `VSCE_PAT`.
+
+The job uses Trusted Publishing. It runs `vsce publish --oidc`, which swaps the job's GitHub OIDC token for a Marketplace credential that lasts 15 minutes. The Marketplace accepts the token only from a job that matches the Trusted Publishing policy on the `danglebz` publisher:
+
+| Field | Value |
+|---|---|
+| Repository owner | `danglebz` |
+| Repository | `gitlab-pipelines-vscode` |
+| Workflow | `ci.yml` |
+| Environment | `marketplace` |
+
+The `marketplace` environment (Settings → Environments) accepts deployments from `main` only. If you rename the repository, `ci.yml` or the environment, change the policy on the Marketplace's publisher management page at the same time.
+
+If the `publish` job fails, the tag and the GitHub Release are already there. Fix the cause, then use **Re-run failed jobs** on the run. `--skip-duplicate` makes a re-run harmless once the version is up. The `.vsix` is a workflow artifact for 30 days. After that, the job can't be re-run, and the next release carries the change.
 
 ## Dependencies
 
