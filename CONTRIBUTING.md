@@ -1,6 +1,6 @@
 # Contributing
 
-Developer notes for GitLab Pipelines (Multi-Instance). This file is not part of the extension package.
+Developer notes for GitLab Pipelines for Multiple Instances. This file is not part of the extension package.
 The rules about tokens and about which requests the extension may make are in `SECURITY.md`, under "Rules for contributors".
 
 ## The two READMEs

@@ -1,4 +1,4 @@
-# GitLab Pipelines (Multi-Instance)
+# GitLab Pipelines for Multiple Instances
 
 Watch the CI pipelines, job logs and merge requests of every self-hosted GitLab instance and account you use, from one sidebar in VS Code.
 
