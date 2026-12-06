@@ -4,6 +4,8 @@
 
 Accepted, 2026-12-02. Supersedes the publisher clause of [0005](0005-merge-requests-inside-this-extension.md), which froze `publisher` at `dabz`. The rest of 0005 stands.
 
+The `name` clause is superseded by [0014](0014-name-gitlab-pipelines-multi-instance.md), 2026-12-07: the Marketplace already had `gitlab-pipelines-multi`, so the ID is now `danglebz.gitlab-pipelines-multi-instance`. The publisher `danglebz` stands.
+
 ## Context
 
 ADR 0005 kept `name` and `publisher` as they were, because the extension ID (`<publisher>.<name>`) scopes the stored accounts and tokens, and a different ID can read neither. The ID was `dabz.gitlab-pipelines-multi`.

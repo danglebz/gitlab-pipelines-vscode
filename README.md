@@ -77,10 +77,10 @@ Not affiliated with or endorsed by GitLab Inc.
 
 ## Install
 
-Install it from the Visual Studio Marketplace. In VS Code, open the Extensions view (`Ctrl+Shift+X`, or `Cmd+Shift+X` on macOS), search for `danglebz.gitlab-pipelines-multi` and click **Install**. Or, from a terminal:
+Install it from the Visual Studio Marketplace. In VS Code, open the Extensions view (`Ctrl+Shift+X`, or `Cmd+Shift+X` on macOS), search for `danglebz.gitlab-pipelines-multi-instance` and click **Install**. Or, from a terminal:
 
 ```bash
-code --install-extension danglebz.gitlab-pipelines-multi
+code --install-extension danglebz.gitlab-pipelines-multi-instance
 ```
 
 Then [add an account](#getting-started).
@@ -89,11 +89,11 @@ Then [add an account](#getting-started).
 
 Every version is also attached as a `.vsix` file to its GitHub Release, for a machine that can't reach the Marketplace or to install an exact version.
 
-1. Open the [latest release](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest), or another one on the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), and download `gitlab-pipelines-multi-<version>.vsix` under Assets.
+1. Open the [latest release](https://github.com/danglebz/gitlab-pipelines-vscode/releases/latest), or another one on the [Releases page](https://github.com/danglebz/gitlab-pipelines-vscode/releases), and download `gitlab-pipelines-multi-instance-<version>.vsix` under Assets.
 2. Install it, with the version number of the file you downloaded:
 
    ```bash
-   code --install-extension gitlab-pipelines-multi-<version>.vsix
+   code --install-extension gitlab-pipelines-multi-instance-<version>.vsix
    ```
 
    Or, in the Extensions view, open the **…** menu and choose **Install from VSIX…**.
@@ -103,9 +103,10 @@ Every version is also attached as a `.vsix` file to its GitHub Release, for a ma
 
 Installed from the Marketplace, the extension updates like your other extensions, unless you have turned off `extensions.autoUpdate`. A `.vsix` you installed by hand may not update on its own: install the newer `.vsix` the same way and reload. Your accounts stay either way. What changed in each version is in the changelog.
 
-**Updating from `dabz.gitlab-pipelines-multi`.** The publisher was renamed, so the extension ID is now `danglebz.gitlab-pipelines-multi`. VS Code keeps accounts and tokens per extension ID, so the new extension starts with none, and installing it doesn't remove the old one. Both register the same commands, so uninstall the old one first, reload VS Code, then add your accounts again (see Getting started below):
+**Updating from an older ID.** Up to version 1.1.0 the extension was `danglebz.gitlab-pipelines-multi`, and before that `dabz.gitlab-pipelines-multi`. Its name was taken on the Marketplace, so from version 2.0.0 the extension ID is `danglebz.gitlab-pipelines-multi-instance`. VS Code keeps accounts and tokens per extension ID, so the new extension starts with none, and installing it doesn't remove the old one. Both register the same commands, so uninstall the old one first, reload VS Code, then add your accounts again (see Getting started below):
 
 ```bash
+code --uninstall-extension danglebz.gitlab-pipelines-multi
 code --uninstall-extension dabz.gitlab-pipelines-multi
 ```
 
@@ -117,8 +118,8 @@ You need Node 24 (`nvm use` reads `.nvmrc`) and pnpm 10 (`corepack enable`). In 
 
 ```bash
 pnpm install
-pnpm package   # writes gitlab-pipelines-multi-<version>.vsix
-code --install-extension gitlab-pipelines-multi-*.vsix
+pnpm package   # writes gitlab-pipelines-multi-instance-<version>.vsix
+code --install-extension gitlab-pipelines-multi-instance-*.vsix
 ```
 
 The glob matches every `.vsix` in the folder, so delete older ones first. `make install` does all three steps, and `make update` pulls the latest code, then builds and installs it. Reload VS Code afterwards.
@@ -160,13 +161,13 @@ https://gitlab.example.com/acme/api/-/merge_requests/510
 **From a link.** The extension handles links in this format:
 
 ```text
-vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded merge request URL>
+vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=<encoded merge request URL>
 ```
 
 The `url` value is the merge request URL with every reserved character percent-encoded. The merge request above becomes:
 
 ```text
-vscode://danglebz.gitlab-pipelines-multi/mr?url=https%3A%2F%2Fgitlab.example.com%2Facme%2Fapi%2F-%2Fmerge_requests%2F510
+vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=https%3A%2F%2Fgitlab.example.com%2Facme%2Fapi%2F-%2Fmerge_requests%2F510
 ```
 
 Open it from a terminal (`open '<link>'` on macOS) or from any app that opens `vscode://` links, such as a browser page or a chat message. VS Code may ask you to confirm before it opens the link. It then behaves like a pasted URL, with two differences:
