@@ -162,7 +162,8 @@ export class MergeRequestOverview implements vscode.Disposable {
 
     let detail: MergeRequestDetail;
     try {
-      detail = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Opening !${ref.iid}…` }, async () => {
+      // A notification, not the status bar: this load can take a few seconds, and nothing else shows that the open has started.
+      detail = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Opening !${ref.iid}…` }, async () => {
         const client = await this.store.client(account);
         if (!client) throw new Error(NO_TOKEN);
         return loadMergeRequestDetail(client, ref);
