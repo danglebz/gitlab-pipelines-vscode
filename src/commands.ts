@@ -62,7 +62,7 @@ export function registerCommands(d: Deps): vscode.Disposable[] {
     reg('openMergeRequest', (n?: Node | MrNode) => openMergeRequest(d, n)),
     // A hidden view requests nothing, so the palette command shows it instead: the view loads once it is visible.
     reg('mr.refresh', () => (d.mrTree.isVisible ? d.mrTree.refresh() : vscode.commands.executeCommand(`${MR_VIEW_ID}.focus`))),
-    reg('openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:danglebz.gitlab-pipelines-multi')),
+    reg('openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:danglebz.gitlab-pipelines-multi-instance')),
   ];
 }
 
@@ -309,7 +309,7 @@ function mergeRequestPageUrl(baseUrl: string, projectPath: string, iid: number):
 }
 
 /**
- * The handler for `vscode://danglebz.gitlab-pipelines-multi/mr?url=<merge request URL>`: the pasted-URL flow without the
+ * The handler for `vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=<merge request URL>`: the pasted-URL flow without the
  * input box and without the Add Account button. A link with another path, or no `url`, is a bad link like any other.
  */
 export function openMergeRequestFromUri(d: Pick<Deps, 'store' | 'overview'>, uri: vscode.Uri): Promise<void> {

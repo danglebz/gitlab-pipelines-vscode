@@ -104,8 +104,8 @@ test('ADR 0013: the publish job runs only right after a release, in the marketpl
   assert.match(job, /\n {4}if: needs\.release\.outputs\.release_created == 'true'\n/, 'publish only when Release Please has just created a release');
   assert.match(job, /\n {4}environment: marketplace\n/, 'the Trusted Publishing policy names this environment');
   assert.match(job, /\n {4}permissions:\n {6}contents: read\n {6}id-token: write\n(?! {6})/, 'read the repository and request an OIDC token, nothing more');
-  assert.match(ciJob('publish'), /uses: actions\/download-artifact@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+name: gitlab-pipelines-multi-\$\{\{ github\.sha \}\}\n/, 'the .vsix the package job built, the one on the GitHub Release');
-  assert.match(job, /run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath "gitlab-pipelines-multi-\$\{VERSION\}\.vsix" < \/dev\/null\n/);
+  assert.match(ciJob('publish'), /uses: actions\/download-artifact@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+name: gitlab-pipelines-multi-instance-\$\{\{ github\.sha \}\}\n/, 'the .vsix the package job built, the one on the GitHub Release');
+  assert.match(job, /run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath "gitlab-pipelines-multi-instance-\$\{VERSION\}\.vsix" < \/dev\/null\n/);
   assert.match(job, /VERSION: \$\{\{ needs\.release\.outputs\.version \}\}/);
 });
 
