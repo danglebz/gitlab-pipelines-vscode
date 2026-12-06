@@ -2,6 +2,13 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.1.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.0.1...v2.1.0) (2026-12-06)
+
+
+### Added
+
+* **terminal:** open merge request URLs from the terminal ([a596282](https://github.com/danglebz/gitlab-pipelines-vscode/commit/a5962822e8131279a4fbe00183674cd5d2b0ad7c))
+
 ## [2.0.1](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.0.0...v2.0.1) (2026-12-06)
 
 
