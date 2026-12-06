@@ -8,6 +8,8 @@ The extension gets a second view, **Merge Requests**, and a **merge request over
 
 Phase 1 is view only. Every request it adds is a GET, so a `read_api` token is enough.
 
+> **Later change (2.2.0):** the overview now offers Approve, Revoke Approval and Merge, with an `api` token. See ADR 0015 in `docs/adr/`. Where this spec says the overview is view only, ADR 0015 takes over; the rest of the spec stands.
+
 Terms follow `GLOSSARY.md`; UI rules follow `DESIGN.md`.
 
 ## 2. Decisions (settled with the user, 2026-12-02)
@@ -390,7 +392,7 @@ export class MergeRequestTree implements vscode.TreeDataProvider<MrNode>, vscode
 // src/mrOverview.ts
 export class MergeRequestOverview implements vscode.Disposable {
   constructor(store: AccountStore, logs: JobLogProvider);
-  /** Path refs resolve the project id first (window progress "Opening !<iid>…"), then reveal or create the panel by overviewKey. */
+  /** Path refs resolve the project id first (notification progress "Opening !<iid>…"; window progress before 2.2.0), then reveal or create the panel by overviewKey. */
   open(accountId: string, ref: MergeRequestRef): Promise<void>;
 }
 ```

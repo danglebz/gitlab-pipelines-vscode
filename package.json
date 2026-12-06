@@ -532,7 +532,7 @@
         "gitlabPipelines.confirmActions": {
           "type": "boolean",
           "default": true,
-          "description": "Ask for confirmation before retry / cancel / running a manual job."
+          "description": "Ask for confirmation before retry / cancel / running a manual job, and before approving or revoking an approval. Merge always asks."
         },
         "gitlabPipelines.log.timestamps": {
           "type": "boolean",

@@ -8,7 +8,7 @@
 
 import sanitizeHtml from 'sanitize-html';
 import { GitLabError, errorMessage, type GlCommit, type GlJob, type GlMergeRequestDetail, type GlPipelineDetail, type GlUser } from './gitlab.ts';
-import { displayState, mergeStatusKey, type MergeRequestDetail } from './mergeRequest.ts';
+import { displayState, isCommitSha, mergeSettings, mergeStatusKey, type MergeRequestDetail } from './mergeRequest.ts';
 import { aggregateStatus, isActive, statusText } from './pipelineStatus.ts';
 import { formatDuration, timeAgo } from './util.ts';
 
@@ -54,6 +54,34 @@ export interface OverviewState {
   lastUpdated?: number;
   /** For "2h ago"; injected for tests. */
   now: number;
+  /** The account may write: an `api` token, not locked read-only. Without it the page offers no action. */
+  canWrite?: boolean;
+  /** The action that is running: its button reads "Approving…", "Revoking…" or "Merging…", and every action button is disabled. */
+  acting?: MergeRequestAction;
+}
+
+/** A write the overview offers. Each needs a click; a merge always asks first, approve and revoke as `confirmActions` says. */
+export type MergeRequestAction = 'approve' | 'unapprove' | 'merge';
+
+/**
+ * The actions the page offers for a state, and so the only ones `acceptMessage` lets through. None when the account can't
+ * write, nothing is loaded, or the last load failed (the data on the page may be stale). For an open or draft merge request:
+ * - Revoke Approval when the user has approved; else Approve when GitLab says the user can approve.
+ * - Merge only when it is open (not draft, not locked by a merge already under way) and GitLab's merge status is `mergeable`
+ *   ("Ready to merge").
+ * Approve and Merge also need the head SHA, which they send so that GitLab refuses them once the branch has moved on.
+ */
+export function availableActions(state: Pick<OverviewState, 'canWrite' | 'detail' | 'error'>): ReadonlySet<MergeRequestAction> {
+  const actions = new Set<MergeRequestAction>();
+  const { detail } = state;
+  if (state.canWrite !== true || !detail || state.error) return actions;
+  const word = displayState(detail.mr);
+  if (word !== 'open' && word !== 'draft') return actions;
+  const sha = isCommitSha(detail.mr.sha);
+  if (detail.userHasApproved === true) actions.add('unapprove');
+  else if (detail.userCanApprove === true && sha) actions.add('approve');
+  if (word === 'open' && detail.mr.state === 'opened' && sha && mergeStatusKey(detail.mr) === 'mergeable') actions.add('merge');
+  return actions;
 }
 
 /** What the page script swaps in. `title` is plain text (the script uses `document.title`); the rest is HTML. */
@@ -70,17 +98,26 @@ export interface Sections {
 // ---------------------------------------------------------------------------------------------
 
 /** A message from the page that passed `acceptMessage`: these fields only, whatever else the page put in it. */
-export type AcceptedMessage = { type: 'ready' } | { type: 'refresh' } | { type: 'openJobLog'; jobId: number } | { type: 'updateToken' };
+export type AcceptedMessage =
+  | { type: 'ready' }
+  | { type: 'refresh' }
+  | { type: 'openJobLog'; jobId: number }
+  | { type: 'updateToken' }
+  | { type: MergeRequestAction };
 
 /**
  * The gate for everything the page posts (§7.6). Pure, so the rules are tested without a webview:
- * - The message is an object whose `type` is exactly one of the four; anything else is ignored.
+ * - The message is an object whose `type` is exactly one of the seven; anything else is ignored.
  * - `removed` (the account is gone): only `ready` is accepted, so a re-shown tab still gets the removed-account panel.
  * - `openJobLog` needs a safe-integer `jobId` that is in `state.jobIds`, the ids of the jobs on the page.
  * - `updateToken` needs the error on the page to be `auth`.
+ * - `approve`, `unapprove` and `merge` need to be in `state.actions`, the buttons the page shows now (`availableActions`).
  * What comes back is a new object holding only the validated fields: nothing the page adds (a URL, a command) survives.
  */
-export function acceptMessage(msg: unknown, state: { jobIds: ReadonlySet<number>; errorKind?: LoadErrorKind; removed: boolean }): AcceptedMessage | undefined {
+export function acceptMessage(
+  msg: unknown,
+  state: { jobIds: ReadonlySet<number>; errorKind?: LoadErrorKind; removed: boolean; actions?: ReadonlySet<MergeRequestAction> },
+): AcceptedMessage | undefined {
   if (typeof msg !== 'object' || msg === null) return undefined;
   const { type, jobId } = msg as { type?: unknown; jobId?: unknown };
   if (type === 'ready') return { type: 'ready' };
@@ -92,6 +129,10 @@ export function acceptMessage(msg: unknown, state: { jobIds: ReadonlySet<number>
       return typeof jobId === 'number' && Number.isSafeInteger(jobId) && state.jobIds.has(jobId) ? { type: 'openJobLog', jobId } : undefined;
     case 'updateToken':
       return state.errorKind === 'auth' ? { type: 'updateToken' } : undefined;
+    case 'approve':
+    case 'unapprove':
+    case 'merge':
+      return state.actions?.has(type) === true ? { type } : undefined;
     default:
       return undefined;
   }
@@ -484,6 +525,8 @@ a.icon-btn, a.icon-btn:hover { color: var(--vscode-icon-foreground, var(--vscode
 .notice > * + * { margin-top: 8px; }
 .notice .hint { color: inherit; }
 .notice .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.merge-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.merge-note { margin-top: 6px; }
 #mr-banner { margin-bottom: 16px; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -849,6 +892,12 @@ const SCRIPT = `
       vscode.postMessage({ type: 'refresh' });
     } else if (action === 'updateToken') {
       vscode.postMessage({ type: 'updateToken' });
+    } else if (action === 'approve') {
+      vscode.postMessage({ type: 'approve' });
+    } else if (action === 'unapprove') {
+      vscode.postMessage({ type: 'unapprove' });
+    } else if (action === 'merge') {
+      vscode.postMessage({ type: 'merge' });
     } else if (button.hasAttribute('data-clamp-toggle')) {
       expanded = !expanded;
       applyClamp();
@@ -1176,9 +1225,40 @@ const TONE_GLYPH: Record<Tone, Glyph> = {
   blocked: { char: '!', tone: 'warning' },
 };
 
-function statusSection(mr: GlMergeRequestDetail): string {
+const ACTION_LABELS: Record<MergeRequestAction, readonly [string, string]> = {
+  approve: ['Approve', 'Approving…'],
+  unapprove: ['Revoke Approval', 'Revoking…'],
+  merge: ['Merge', 'Merging…'],
+};
+
+/** One action button. While any action runs, every one is aria-disabled; the running one says so. `data-action` keeps focus on it across swaps. */
+function actionButton(state: OverviewState, action: MergeRequestAction, primary: boolean): string {
+  const [label, busy] = ACTION_LABELS[action];
+  const disabled = state.acting === undefined ? '' : ' aria-disabled="true"';
+  return `<button type="button" class="btn${primary ? ' btn-primary' : ''}" data-action="${action}"${disabled}>${state.acting === action ? busy : label}</button>`;
+}
+
+/** What Merge will do with the branch and the commits: the merge request's own settings, which the merge does not override. */
+function mergeNote(mr: GlMergeRequestDetail): string {
+  const settings = mergeSettings(mr);
+  return (
+    `<p class="muted merge-note">Merges into <code>${esc(mr.target_branch)}</code>. ` +
+    `${settings.deleteSourceBranch ? 'Deletes' : 'Keeps'} the source branch. ${settings.squash ? 'Squashes the commits.' : 'Keeps the commits as they are.'}</p>`
+  );
+}
+
+/** Approve or Revoke Approval, then Merge, under the merge status line. Nothing when no action is available. */
+function actionsOf(state: OverviewState, detail: MergeRequestDetail): string {
+  const actions = availableActions(state);
+  if (actions.size === 0) return '';
+  const buttons = (['approve', 'unapprove', 'merge'] as const).filter((action) => actions.has(action)).map((action) => actionButton(state, action, action === 'merge'));
+  return `<div class="merge-actions">${buttons.join('')}</div>${actions.has('merge') ? mergeNote(detail.mr) : ''}`;
+}
+
+function statusSection(state: OverviewState, detail: MergeRequestDetail): string {
+  const { mr } = detail;
   const line = mergeStatusLine(mergeStatusKey(mr), mr);
-  return section('status', 'Merge status', `<p class="status">${glyphHtml(TONE_GLYPH[line.tone])} ${esc(line.text)}</p>`);
+  return section('status', 'Merge status', `<p class="status">${glyphHtml(TONE_GLYPH[line.tone])} ${esc(line.text)}</p>${actionsOf(state, detail)}`);
 }
 
 /** The pipeline's duration, or the time since it started while it runs; empty when GitLab gave neither. */
@@ -1443,7 +1523,7 @@ function mainOf(state: OverviewState, detail: MergeRequestDetail): string {
   const { mr } = detail;
   return stack(
     state.refreshing,
-    statusSection(mr) + ciSection(state, detail) + descriptionSection(state, mr) + commitsSection(state, detail) + commentsSection(state, mr),
+    statusSection(state, detail) + ciSection(state, detail) + descriptionSection(state, mr) + commitsSection(state, detail) + commentsSection(state, mr),
   );
 }
 

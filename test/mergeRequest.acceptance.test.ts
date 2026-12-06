@@ -1975,13 +1975,14 @@ test('AC-8: the style sheet takes its colours from --vscode-* variables, loads n
   assert.match(style, /@media\s*\(min-width:\s*720px\)[^@]*260px/, 'two columns from 720 px, the sidebar 260 px wide (§9.3)');
 });
 
-test('AC-8: the page script posts only ready, refresh, openJobLog and updateToken, builds selectors with CSS.escape and sends nothing out', async () => {
+test('AC-8: the page script posts only ready, refresh, openJobLog, updateToken and the three actions of ADR 0015, builds selectors with CSS.escape and sends nothing out', async () => {
   const { renderShell } = await loadMrPage();
   const script = /<script\b[^>]*>([\s\S]*?)<\/script>/i.exec(renderShell('n0nce'))?.[1] ?? '';
   assert.ok(script.length > 0, 'an inline script');
-  for (const type of ['ready', 'refresh', 'openJobLog', 'updateToken']) assert.ok(script.includes(type), `the script knows the "${type}" message`);
+  const types = ['ready', 'refresh', 'openJobLog', 'updateToken', 'approve', 'unapprove', 'merge'];
+  for (const type of types) assert.ok(script.includes(type), `the script knows the "${type}" message`);
   const literalTypes = [...script.matchAll(/\btype\s*:\s*['"]([A-Za-z]+)['"]/g)].map((m) => m[1]);
-  for (const type of literalTypes) assert.ok(['ready', 'refresh', 'openJobLog', 'updateToken'].includes(type), `unexpected message type "${type}"`);
+  for (const type of literalTypes) assert.ok(types.includes(type), `unexpected message type "${type}"`);
   assert.ok(!/postMessage\([^)]*\b(url|href|command|token|uri)\b/i.test(script), 'no message carries a URL, a command or a token');
   assert.ok(script.includes('CSS.escape'), 'selectors from data-stage and data-job use CSS.escape');
   assert.ok(script.includes('textContent') && /document\.title\s*=/.test(script), 'title and announce are set as plain text');

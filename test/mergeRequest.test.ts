@@ -660,6 +660,26 @@ test('loadMergeRequestDetail returns the merge request with its project path, he
   });
 });
 
+test("loadMergeRequestDetail: the approval state of the token's user comes from the approvals, and is undefined when GitLab does not say", async () => {
+  const cases: Array<[string, FakeReply, boolean | undefined, boolean | undefined]> = [
+    ['approved', { json: { approved_by: [{ user: BOB }], user_has_approved: true, user_can_approve: false } }, true, false],
+    ['can approve', { json: { approved_by: [], user_has_approved: false, user_can_approve: true } }, false, true],
+    ['an older instance', { json: { approved_by: [] } }, undefined, undefined],
+    ['not booleans', { json: { approved_by: [], user_has_approved: 'yes', user_can_approve: 1 } }, undefined, undefined],
+    ['approvals fail', { status: 404, json: { message: '404 Not found' } }, undefined, undefined],
+  ];
+  for (const [name, approvals, hasApproved, canApprove] of cases) {
+    await withFake(async (fake) => {
+      serveMr(fake, {});
+      serveRest(fake, 'acme%2Fsub%2Fapi', { approvals });
+      const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
+      assert.equal(loaded.userHasApproved, hasApproved, `${name}: userHasApproved`);
+      assert.equal(loaded.userCanApprove, canApprove, `${name}: userCanApprove`);
+      assert.equal('userHasApproved' in loaded, hasApproved !== undefined, `${name}: no field when unknown`);
+    });
+  }
+});
+
 test('loadMergeRequestDetail takes a project id as well as a path', async () => {
   await withFake(async (fake) => {
     serveMr(fake);
@@ -2557,5 +2577,131 @@ test('dashboardUrl throws for an empty username or an unknown group, rather than
   }
   for (const group of ['', 'all', 'CREATED', 'constructor', '__proto__']) {
     assert.throws(() => dashboardUrl('https://gitlab.example.com', group as MergeRequestGroup, 'jane'), RangeError, `group ${group}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Approve, revoke and merge from the overview: one request each, the head SHA as the only query, the write redirect rules
+// ---------------------------------------------------------------------------------------------
+
+const HEAD_SHA = 'a'.repeat(40);
+/** The overview's writes: name, method, what goes on the wire (path and query), and the call. */
+const MR_WRITES: Array<[string, string, string, (c: GitLabClient) => Promise<unknown>]> = [
+  ['approveMergeRequest', 'POST', `/api/v4/projects/42/merge_requests/29/approve?sha=${HEAD_SHA}`, (c) => c.approveMergeRequest(42, 29, HEAD_SHA)],
+  ['unapproveMergeRequest', 'POST', '/api/v4/projects/42/merge_requests/29/unapprove', (c) => c.unapproveMergeRequest(42, 29)],
+  ['mergeMergeRequest', 'PUT', `/api/v4/projects/42/merge_requests/29/merge?sha=${HEAD_SHA}`, (c) => c.mergeMergeRequest(42, 29, HEAD_SHA)],
+];
+
+test('approve, unapprove and merge send one request each with the token, and only the head SHA as query: merge sends no branch or squash setting', async () => {
+  for (const [name, method, url, call] of MR_WRITES) {
+    for (const reply of [{ status: 201, json: { id: 1 } }, { status: 200 }, { status: 204 }] satisfies RawReply[]) {
+      await withRawServers(
+        () => reply,
+        async ({ client, seen }) => {
+          assert.equal(await call(client), undefined, `${name} ${reply.status}`);
+          assert.deepEqual(seen.map((r) => `${r.who} ${r.method} ${r.url}`), [`instance ${method} ${url}`], `${name} ${reply.status}`);
+          assert.equal(seen[0]?.token, TOKEN);
+        },
+      );
+    }
+  }
+});
+
+test('a SHA-256 head SHA (64 hex digits) is sent as it is', async () => {
+  const sha256 = 'b'.repeat(64);
+  await withRawServers(
+    () => ({ status: 200, json: {} }),
+    async ({ client, seen }) => {
+      await client.mergeMergeRequest(42, 29, sha256);
+      assert.deepEqual(seen.map((r) => r.url), [`/api/v4/projects/42/merge_requests/29/merge?sha=${sha256}`]);
+    },
+  );
+});
+
+test('approve and merge reject a head SHA that is not 40 or 64 lower-case hex digits, and every write a bad project id or iid, before any request', async () => {
+  const badShas = ['', 'abc1234', 'A'.repeat(40), 'g'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), 'a'.repeat(63), ` ${HEAD_SHA}`, `${HEAD_SHA}\n`, `${HEAD_SHA}&squash=true`];
+  await withRawServers(
+    () => ({ status: 200, json: {} }),
+    async ({ client, seen }) => {
+      for (const sha of badShas) {
+        for (const call of [() => client.approveMergeRequest(42, 29, sha), () => client.mergeMergeRequest(42, 29, sha)]) {
+          const e = await rejection(call());
+          assert.ok(e instanceof RangeError, `${JSON.stringify(sha)}: ${String(e)}`);
+        }
+      }
+      for (const [project, iid] of [[0, 29], [-1, 29], [1.5, 29], [Number.NaN, 29], [42, 0], [42, -2], [42, 2.5]]) {
+        for (const call of [
+          () => client.approveMergeRequest(project, iid, HEAD_SHA),
+          () => client.unapproveMergeRequest(project, iid),
+          () => client.mergeMergeRequest(project, iid, HEAD_SHA),
+        ]) {
+          const e = await rejection(call());
+          assert.ok(e instanceof RangeError, `${project}/${iid}: ${String(e)}`);
+        }
+      }
+      assert.deepEqual(seen, [], 'nothing was sent');
+    },
+  );
+});
+
+test('approve, unapprove and merge answered with a same-origin 301, 302 or 303 throw kind redirect and are not sent again', async () => {
+  for (const status of [301, 302, 303]) {
+    for (const [name, method, url, call] of MR_WRITES) {
+      await withRawServers(
+        (req) => (req.url === url ? { status, location: '/somewhere/else' } : { status: 200, json: {} }),
+        async ({ client, seen }) => {
+          const e = await rejection(call(client));
+          assert.ok(e instanceof GitLabError, `${status} ${name}: ${String(e)}`);
+          assert.equal(e.kind, 'redirect', `${status} ${name}: kind`);
+          assert.equal(e.message, POST_REDIRECT_MESSAGE, `${status} ${name}: message`);
+          assert.deepEqual(seen.map((r) => `${r.who} ${r.method} ${r.url}`), [`instance ${method} ${url}`], `${status} ${name}: sent once`);
+        },
+      );
+    }
+  }
+});
+
+test('approve, unapprove and merge follow a same-origin 307 or 308 with the same method, and never a redirect to another origin', async () => {
+  for (const status of [307, 308]) {
+    for (const [name, method, url, call] of MR_WRITES) {
+      await withRawServers(
+        (req) => (req.url === url ? { status, location: '/moved/here' } : { status: 200, json: {} }),
+        async ({ client, seen }) => {
+          await call(client);
+          assert.deepEqual(seen.map((r) => `${r.who} ${r.method} ${r.url}`), [`instance ${method} ${url}`, `instance ${method} /moved/here`], `${status} ${name}`);
+          assert.ok(seen.every((r) => r.token === TOKEN));
+        },
+      );
+      await withRawServers(
+        (req, urls) => (req.url === url ? { status, location: `${urls.other}/moved` } : { status: 200, json: {} }),
+        async ({ client, seen }) => {
+          const e = await rejection(call(client));
+          assert.ok(e instanceof GitLabError && e.kind === 'redirect', `${status} ${name} cross-origin: ${String(e)}`);
+          assert.deepEqual(seen.map((r) => r.who), ['instance'], `${status} ${name}: the other origin received nothing`);
+        },
+      );
+    }
+  }
+});
+
+test('a 409 (the source branch moved on) and other error statuses reject with the status and GitLab\'s message', async () => {
+  for (const [status, message] of [
+    [409, 'SHA does not match HEAD of source branch: 0123abc'],
+    [405, '405 Method Not Allowed'],
+    [401, '401 Unauthorized'],
+    [422, 'Branch cannot be merged'],
+  ] as const) {
+    for (const [name, , , call] of MR_WRITES) {
+      await withRawServers(
+        () => ({ status, json: { message } }),
+        async ({ client, seen }) => {
+          const e = await rejection(call(client));
+          assert.ok(e instanceof GitLabError, `${status} ${name}: ${String(e)}`);
+          assert.equal(e.status, status, `${status} ${name}`);
+          assert.ok(e.message.includes(message), `${status} ${name}: ${e.message}`);
+          assert.equal(seen.length, 1, `${status} ${name}: sent once`);
+        },
+      );
+    }
   }
 });
