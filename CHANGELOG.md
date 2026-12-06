@@ -2,6 +2,18 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.2.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.1.0...v2.2.0) (2026-12-06)
+
+
+### Added
+
+* **mr:** approve and merge from the merge request overview ([c1f2512](https://github.com/danglebz/gitlab-pipelines-vscode/commit/c1f2512d2c673750dd61dca868840aa29f634292))
+
+
+### Fixed
+
+* **mr:** show that a pasted merge request URL is opening ([dd9ffd6](https://github.com/danglebz/gitlab-pipelines-vscode/commit/dd9ffd68900cd42614fb0085e37db1dbf5b27261))
+
 ## [2.1.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.0.1...v2.1.0) (2026-12-06)
 
 
