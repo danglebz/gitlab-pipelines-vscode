@@ -7,7 +7,7 @@
 
 <img src="https://raw.githubusercontent.com/danglebz/gitlab-pipelines-vscode/main/media/icon.png" alt="" width="112" height="112">
 
-# GitLab Pipelines (Multi-Instance)
+# GitLab Pipelines for Multiple Instances
 
 **A VS Code extension that puts the CI pipelines, job logs and merge requests of all your self-hosted GitLab instances in one sidebar.**
 
