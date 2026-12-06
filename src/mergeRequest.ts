@@ -117,6 +117,31 @@ export function matchMergeRequestUrl(input: string, accounts: readonly AccountRe
   return { iid: parsed.iid, host: parsed.host, candidates: best?.candidates ?? [] };
 }
 
+export interface MergeRequestUrlInText {
+  /** Index of the URL's first character in the text. */
+  start: number;
+  length: number;
+  url: string;
+}
+
+/** Characters that end a sentence or close a bracket around a URL, as in `(see https://…/-/merge_requests/1).` */
+const URL_TAIL = /[.,;:!?)\]}>]+$/;
+
+/**
+ * The merge request URLs in a line of text, such as a terminal line, that an account can open: the http(s) URLs that
+ * `matchMergeRequestUrl` matches to at least one account. Any other URL, a merge request URL of an instance with no
+ * account included, is left out, so it keeps its usual link.
+ */
+export function findMergeRequestUrls(text: string, accounts: readonly AccountRef[]): MergeRequestUrlInText[] {
+  if (!accounts.length) return [];
+  const found: MergeRequestUrlInText[] = [];
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    const url = m[0].replace(URL_TAIL, '');
+    if (matchMergeRequestUrl(url, accounts)?.candidates.length) found.push({ start: m.index, length: url.length, url });
+  }
+  return found;
+}
+
 /**
  * URI handler: path must be "/mr" and the query must have `url`; returns that url, or undefined.
  * `query` is `vscode.Uri.query`, which VS Code has already percent-decoded once, so the URL's own `?` and `&` arrive
