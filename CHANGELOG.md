@@ -2,6 +2,13 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.0.1](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.0.0...v2.0.1) (2026-12-06)
+
+
+### Fixed
+
+* show the extension as GitLab Pipelines for Multiple Instances ([8dcd8d1](https://github.com/danglebz/gitlab-pipelines-vscode/commit/8dcd8d1e05c20a2047cd177589c84cad70e4bdba))
+
 ## [2.0.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v1.1.0...v2.0.0) (2026-12-06)
 
 
