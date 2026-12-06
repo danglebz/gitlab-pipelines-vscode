@@ -526,7 +526,7 @@ test('renderSections: the header still shows the last-updated time, and the butt
 });
 
 test('renderSections: Open in GitLab goes through safeHref, so a hostile web_url gives no href', () => {
-  for (const web_url of ['javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi/mr?url=x', 'command:workbench.action.reloadWindow', '//evil.example/x']) {
+  for (const web_url of ['javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x', 'command:workbench.action.reloadWindow', '//evil.example/x']) {
     const s = renderSections(state({ detail: detail({ web_url }) }));
     const open = control(s.header, 'Open in GitLab');
     assert.equal(open.attrs.href, undefined, web_url);
@@ -859,7 +859,7 @@ test('renderSections: Open in GitLab in the panel (notFound, notJson) links to w
     assert.equal(open.attrs.href, MR_WEB_URL);
     assert.deepEqual(controlsOf(panel(MR_WEB_URL)).map((c) => c.text), ['Refresh', 'Open in GitLab'], `${kind}: Refresh first`);
     assert.equal(control(panel('/acme/sub/api/-/merge_requests/510'), 'Open in GitLab').attrs.href, MR_WEB_URL, 'a relative URL resolves on the instance');
-    for (const bad of [undefined, '', 'javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi/mr?url=x', '//evil.example/x', '/\\evil.example']) {
+    for (const bad of [undefined, '', 'javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x', '//evil.example/x', '/\\evil.example']) {
       const html = panel(bad);
       assert.ok(!controlsOf(html).some((c) => c.text === 'Open in GitLab'), `${kind}: no button for ${String(bad)}`);
       assert.ok(!/javascript:|evil\.example/.test(html), String(bad));
@@ -1861,8 +1861,8 @@ test('safeHref rejects other schemes, and addresses that leave the instance with
     'vbscript:msgbox(1)',
     'command:workbench.action.reloadWindow',
     'file:///etc/passwd',
-    'vscode://danglebz.gitlab-pipelines-multi/mr?url=x',
-    'vscode-insiders://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x',
+    'vscode-insiders://danglebz.gitlab-pipelines-multi-instance/mr?url=x',
     'ftp://example.org/x',
     '//evil.example/x',
     '/\\evil.example/x',
@@ -2108,8 +2108,8 @@ test('accountHref refuses mailto, a #fragment, javascript: and every other schem
     'vbscript:msgbox(1)',
     'command:workbench.action.reloadWindow',
     'file:///etc/passwd',
-    'vscode://danglebz.gitlab-pipelines-multi/mr?url=x',
-    'vscode-insiders://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x',
+    'vscode-insiders://danglebz.gitlab-pipelines-multi-instance/mr?url=x',
     'ftp://gitlab.example.com/x',
     '',
     '   ',
@@ -2537,7 +2537,7 @@ test('RF-2: a hostile description renders inert, input by input', () => {
     { name: '<style>', input: '<style>body{background:url(https://evil.example/px)}</style><p>t</p>', check: (out) => assert.equal(out, '<p>t</p>') },
     { name: '<svg onload>', input: '<svg onload=alert(1)><circle r="5"></circle></svg><p>s</p>', check: (out) => assert.equal(out, '<p>s</p>') },
     { name: 'command: link', input: '<a href="command:workbench.action.reloadWindow">run</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'run' }]) },
-    { name: 'vscode: link', input: '<a href="vscode://danglebz.gitlab-pipelines-multi/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'v' }, { href: undefined, text: 'i' }]) },
+    { name: 'vscode: link', input: '<a href="vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'v' }, { href: undefined, text: 'i' }]) },
     { name: 'data: link', input: '<a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">d</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: undefined, text: 'd' }]) },
     { name: 'other schemes', input: '<a href="vbscript:msgbox(1)">v</a><a href="file:///etc/passwd">f</a><a href="ftp://example.org/x">t</a><a href="blob:https://example.org/x">b</a>', check: (out) => assert.deepEqual(linksOf(out).map((l) => l.href), [undefined, undefined, undefined, undefined]) },
     { name: '<base>', input: '<base href="https://evil.example/"><a href="/x">x</a>', check: (out) => assert.deepEqual(linksOf(out), [{ href: `${BASE_URL}/x`, text: 'x' }]) },

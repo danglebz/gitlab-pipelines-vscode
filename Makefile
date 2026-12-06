@@ -1,7 +1,7 @@
 # Shortcuts for the GitLab Pipelines extension. Run `make` to list them.
 
 VERSION = $(shell node -p "require('./package.json').version")
-VSIX = gitlab-pipelines-multi-$(VERSION).vsix
+VSIX = gitlab-pipelines-multi-instance-$(VERSION).vsix
 
 .DEFAULT_GOAL := help
 .PHONY: help install update deps dev build typecheck lint test check package clean
@@ -51,10 +51,10 @@ test: | node_modules ## Unit and acceptance tests
 check: | node_modules ## Type-check, lint, then test
 	pnpm check
 
-package: | node_modules ## Build gitlab-pipelines-multi-<version>.vsix (older .vsix files are removed first)
-	rm -f gitlab-pipelines-multi-*.vsix
+package: | node_modules ## Build gitlab-pipelines-multi-instance-<version>.vsix (older .vsix files are removed first)
+	rm -f gitlab-pipelines-multi-instance-*.vsix
 	pnpm package < /dev/null
 
 clean: ## Remove build output
-	rm -rf dist gitlab-pipelines-multi-*.vsix
+	rm -rf dist gitlab-pipelines-multi-instance-*.vsix
 

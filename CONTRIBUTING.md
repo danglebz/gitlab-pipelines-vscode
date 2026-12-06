@@ -121,7 +121,7 @@ Third-party actions are pinned to a commit SHA, with the version in a comment. U
 
 ### Publishing to the Marketplace
 
-The extension is on the VS Code Marketplace as `danglebz.gitlab-pipelines-multi` (ADR 0013). Only the `publish` job publishes it. Nobody runs `vsce login` or `vsce publish` by hand, and there is no `VSCE_PAT`.
+The extension is on the VS Code Marketplace as `danglebz.gitlab-pipelines-multi-instance` (ADR 0013). Only the `publish` job publishes it. Nobody runs `vsce login` or `vsce publish` by hand, and there is no `VSCE_PAT`.
 
 The job uses Trusted Publishing. It runs `vsce publish --oidc`, which swaps the job's GitHub OIDC token for a Marketplace credential that lasts 15 minutes. The Marketplace accepts the token only from a job that matches the Trusted Publishing policy on the `danglebz` publisher:
 

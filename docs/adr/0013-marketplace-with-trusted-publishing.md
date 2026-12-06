@@ -7,6 +7,7 @@ Accepted, 2026-12-03.
 - Reverses the decision of 2026-11-23 not to publish, recorded in [`docs/specs/marketplace-publish.md`](../specs/marketplace-publish.md).
 - Changes the licence terms that [0008](0008-public-home-on-github.md) kept, proprietary and all rights reserved, to MIT.
 - Extends [0010](0010-releases-with-release-please.md): a release also goes to the Marketplace.
+- The listing ID is changed by [0014](0014-name-gitlab-pipelines-multi-instance.md): the name `gitlab-pipelines-multi` was taken on the Marketplace, so the extension is published as `danglebz.gitlab-pipelines-multi-instance`, and the `.vsix` is `gitlab-pipelines-multi-instance-<version>.vsix`.
 
 ## Context
 

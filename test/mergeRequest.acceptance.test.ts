@@ -51,7 +51,7 @@
 //   M3  AC-3   a `!510` pipeline shows the inline button and it opens the overview
 //   M4  AC-4   the command: input box and its validation (nothing shown while empty), several accounts -> picker,
 //              unknown host -> notification with "Add Account", Esc closes silently
-//   M5  AC-5   `open 'vscode://danglebz.gitlab-pipelines-multi/mr?url=<encoded>'`, the bad-link message, the no-button notification (R11)
+//   M5  AC-5   `open 'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=<encoded>'`, the bad-link message, the no-button notification (R11)
 //   M6  AC-9, RF-4   one tab per merge request from the view, a pipeline, a URL and a link; the title `!<iid>` then `!<iid> <title>`
 //   M7  AC-10, RF-3  refresh timing (visible and open only), no second request while loading, stale answers dropped,
 //              account removed, double click on Refresh, merged merge request stops refreshing
@@ -2185,8 +2185,8 @@ test('AC-8: safeHref rejects every other scheme and every address that leaves th
     'vbscript:msgbox(1)',
     'command:workbench.action.reloadWindow',
     'file:///etc/passwd',
-    'vscode://danglebz.gitlab-pipelines-multi/mr?url=x',
-    'vscode-insiders://danglebz.gitlab-pipelines-multi/mr?url=x',
+    'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x',
+    'vscode-insiders://danglebz.gitlab-pipelines-multi-instance/mr?url=x',
     'ftp://example.org/x',
     '//evil.example/x',
     '/\\evil.example/x',
@@ -2354,7 +2354,7 @@ test('AC-8: accountHref keeps an http(s) URL on the account\'s own origin, resol
     ['\\\\evil.example\\x', BASE_URL],
     // not a web link at all
     ['javascript:alert(1)', BASE_URL],
-    ['vscode://danglebz.gitlab-pipelines-multi/mr?url=x', BASE_URL],
+    ['vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x', BASE_URL],
     ['command:workbench.action.reloadWindow', BASE_URL],
     ['data:text/html,x', BASE_URL],
     ['file:///etc/passwd', BASE_URL],
@@ -3306,55 +3306,62 @@ test('AC-14: the README documents the view, the overview, Open Merge Request, th
   assert.ok(/Merge Requests/.test(readme), 'the Merge Requests view');
   assert.ok(/merge request overview/i.test(readme), 'the merge request overview');
   assert.ok(readme.includes('Open Merge Request'), 'the Open Merge Request command');
-  assert.ok(readme.includes('vscode://danglebz.gitlab-pipelines-multi/mr?url='), 'the link format');
+  assert.ok(readme.includes('vscode://danglebz.gitlab-pipelines-multi-instance/mr?url='), 'the link format');
   assert.match(readme, /read_api[\s\S]{0,120}?\benough\b[\s\S]{0,120}?merge requests?/i, 'read_api is enough to view merge requests');
 });
 
-// The publisher rename (ADR 0007, ledger decision of 2026-12-02): the extension ID went from dabz.gitlab-pipelines-multi to
-// danglebz.gitlab-pipelines-multi. VS Code keeps accounts and tokens per extension ID and both IDs register the same commands,
-// so a user of the old ID has to uninstall it and add the accounts again. The README says so under Install.
-const OLD_ID = 'dabz.gitlab-pipelines-multi';
-const NEW_ID = 'danglebz.gitlab-pipelines-multi';
-const oldIdPattern = /(?<![\w.-])dabz\.gitlab-pipelines-multi/g;
+// The extension ID changed twice: the publisher rename (ADR 0007, 2026-12-02) took it from dabz.gitlab-pipelines-multi to
+// danglebz.gitlab-pipelines-multi, and the taken Marketplace name (ADR 0014, 2026-12-07) to danglebz.gitlab-pipelines-multi-instance.
+// VS Code keeps accounts and tokens per extension ID and every ID registers the same commands, so a user of an old ID has to
+// uninstall it and add the accounts again. The README says so under Install.
+const OLD_IDS = ['danglebz.gitlab-pipelines-multi', 'dabz.gitlab-pipelines-multi'];
+const NEW_ID = 'danglebz.gitlab-pipelines-multi-instance';
+/** An old ID on its own, not the start of the new one: `danglebz.gitlab-pipelines-multi-instance` doesn't match. */
+const oldIdPattern = /(?<![\w.-])(?:dabz|danglebz)\.gitlab-pipelines-multi(?![\w-])/g;
+const exactly = (id: string): RegExp => new RegExp(`(?<![\\w.-])${id.replaceAll('.', '\\.')}(?![\\w-])`);
 
-test('AC-14: the README tells a user of dabz.gitlab-pipelines-multi, under Install, to uninstall it and add their accounts again, and names the new ID', () => {
+test('AC-14: the README tells a user of an old extension ID, under Install, to uninstall it and add their accounts again, and names the new ID', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   const paragraphs = readme.split(/\n\s*\n/);
-  const note = paragraphs.find((p) => p.includes(OLD_ID) && /uninstall/i.test(p));
-  assert.ok(note, `a paragraph that names ${OLD_ID} and says to uninstall it`);
+  const note = paragraphs.find((p) => OLD_IDS.every((id) => exactly(id).test(p)) && /uninstall/i.test(p));
+  assert.ok(note, `a paragraph that names ${OLD_IDS.join(' and ')} and says to uninstall the old one`);
   assert.ok(note.includes(NEW_ID), 'the same paragraph names the new ID');
   assert.match(note, /add (?:your |their )?accounts again/i, 'and says to add the accounts again');
   assert.match(note, /uninstall the old one first|uninstall (?:it|the old (?:extension|one))/i, 'and to uninstall the old one');
-  assert.ok(readme.includes(`code --uninstall-extension ${OLD_ID}`), 'with the command to do it');
+  for (const id of OLD_IDS) {
+    assert.ok(readme.includes(`code --uninstall-extension ${id}\n`), `with the command to uninstall ${id}`);
+  }
 
   const before = readme.slice(0, readme.indexOf(note));
   const headings = [...before.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
   assert.equal(headings.at(-1), 'Install', 'the note sits in the Install section');
 });
 
-test('AC-14: the old extension ID appears in the README only in the migration note, never as a link format, an install command or a settings filter', () => {
+test('AC-14: an old extension ID appears in the README only in the migration note, never as a link format, an install command or a settings filter', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   const lines = readme.split('\n').filter((line) => new RegExp(oldIdPattern.source).test(line));
-  assert.ok(lines.length >= 2, 'the note names it in its lead-in and in the uninstall command');
+  assert.ok(lines.length >= 3, 'the note names them in its lead-in and in one uninstall command each');
   for (const line of lines) {
     assert.ok(/^\*\*Updating from\b/.test(line) || line.includes('--uninstall-extension'), `an old ID outside the migration note: ${line}`);
   }
-  for (const retired of [`vscode://${OLD_ID}`, `vscode-insiders://${OLD_ID}`, `--install-extension ${OLD_ID}`, `@ext:${OLD_ID}`]) {
-    assert.ok(!readme.includes(retired), `README still has ${retired}`);
+  for (const id of OLD_IDS) {
+    for (const prefix of ['vscode://', 'vscode-insiders://', '--install-extension ', '@ext:']) {
+      assert.equal(readme.match(exactly(`${prefix}${id}`)), null, `README still has ${prefix}${id}`);
+    }
   }
   assert.equal(readme.match(/"publisher"\s*:\s*"dabz"/), null, 'no manifest snippet with the old publisher');
 });
 
-test('AC-5: nothing the extension ships or runs names the retired extension ID dabz.gitlab-pipelines-multi: not the manifest, not a source file, not the smoke script', () => {
+test('AC-5: nothing the extension ships or runs names an old extension ID: not the manifest, not a source file, not the smoke script', () => {
   const files = ['package.json', 'scripts/smoke.ts', ...readdirSync(join(ROOT, 'src')).filter((f) => f.endsWith('.ts')).map((f) => `src/${f}`)];
   assert.ok(files.length > 10, `the scan found the sources: ${files.length} files`);
   for (const file of files) {
     const text = readFileSync(join(ROOT, file), 'utf8');
-    assert.equal(text.match(oldIdPattern), null, `${file} names ${OLD_ID}`);
+    assert.equal(text.match(oldIdPattern), null, `${file} names an old ID`);
     assert.equal(text.match(/"publisher"\s*:\s*"dabz"/), null, `${file} has the old publisher`);
   }
   const manifest = readManifest();
-  assert.equal(`${manifest.publisher}.${manifest.name}`, NEW_ID, 'the manifest has the extension ID of ADR 0007: the name is unchanged, the publisher is danglebz');
+  assert.equal(`${manifest.publisher}.${manifest.name}`, NEW_ID, 'the manifest has the extension ID of ADR 0014: publisher danglebz (ADR 0007), name gitlab-pipelines-multi-instance');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -3672,7 +3679,7 @@ test('RF-2: a hostile description renders inert: nothing runs, nothing loads, ev
     },
     {
       name: 'vscode: and vscode-insiders: links',
-      input: '<a href="vscode://danglebz.gitlab-pipelines-multi/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>',
+      input: '<a href="vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x">v</a><a href="vscode-insiders://x/y">i</a>',
       check: (out) => {
         assert.deepEqual(linkTexts(out), [{ href: undefined, text: 'v' }, { href: undefined, text: 'i' }]);
         assert.ok(!out.includes('vscode'));
@@ -3856,7 +3863,7 @@ test('RF-2: hostile titles, labels, branches, users, stages, jobs, commits and e
 
 test('RF-2: a merge request URL that is not http(s) never becomes an href: not Open in GitLab, not the comments or commits links, not the panel', async () => {
   const tooLong = '<p>x</p>'.repeat(40_000); // over 262,144 characters: the page shows the plain text and a "too long" link to the merge request
-  for (const hostile of ['javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi/mr?url=x', 'command:workbench.action.reloadWindow', 'data:text/html,x', '//evil.example/x', '/\\evil.example/x', '\\\\evil.example\\x']) {
+  for (const hostile of ['javascript:alert(1)', 'vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=x', 'command:workbench.action.reloadWindow', 'data:text/html,x', '//evil.example/x', '/\\evil.example/x', '\\\\evil.example\\x']) {
     const label = JSON.stringify(hostile);
     const loaded = await render({
       detail: detail({ commits: [COMMIT_B], moreCommits: true }, { web_url: hostile, description_html: tooLong, description: 'plain text' }),

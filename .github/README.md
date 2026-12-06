@@ -43,15 +43,15 @@ If you work with more than one GitLab instance, say your company's, a client's a
 
 You need VS Code 1.90 or later, and a GitLab instance whose REST API your machine can reach with a personal access token.
 
-Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=danglebz.gitlab-pipelines-multi): search for `danglebz.gitlab-pipelines-multi` in VS Code's Extensions view, or run
+Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=danglebz.gitlab-pipelines-multi-instance): search for `danglebz.gitlab-pipelines-multi-instance` in VS Code's Extensions view, or run
 
 ```bash
-code --install-extension danglebz.gitlab-pipelines-multi
+code --install-extension danglebz.gitlab-pipelines-multi-instance
 ```
 
-Every version is also attached to its [GitHub Release](https://github.com/danglebz/gitlab-pipelines-vscode/releases) as a `.vsix`, for a machine that can't reach the Marketplace. Download `gitlab-pipelines-multi-<version>.vsix`, then run `code --install-extension gitlab-pipelines-multi-<version>.vsix`, or choose **Install from VSIX…** in the **…** menu of the Extensions view.
+Every version is also attached to its [GitHub Release](https://github.com/danglebz/gitlab-pipelines-vscode/releases) as a `.vsix`, for a machine that can't reach the Marketplace. Download `gitlab-pipelines-multi-instance-<version>.vsix`, then run `code --install-extension gitlab-pipelines-multi-instance-<version>.vsix`, or choose **Install from VSIX…** in the **…** menu of the Extensions view.
 
-If you used it under its old ID, `dabz.gitlab-pipelines-multi`, read [Updating from the old ID](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md#update) first.
+If you used it under an older ID, `danglebz.gitlab-pipelines-multi` (up to 1.1.0) or `dabz.gitlab-pipelines-multi`, read [Updating from an older ID](https://github.com/danglebz/gitlab-pipelines-vscode/blob/main/README.md#update) first.
 
 To build it from source instead, see [Development](#development).
 

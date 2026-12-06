@@ -86,8 +86,8 @@ jobs:
       - run: pnpm package < /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gitlab-pipelines-multi-${{ github.sha }}
-          path: gitlab-pipelines-multi-*.vsix
+          name: gitlab-pipelines-multi-instance-${{ github.sha }}
+          path: gitlab-pipelines-multi-instance-*.vsix
           if-no-files-found: error
           retention-days: 30
 
@@ -127,10 +127,10 @@ jobs:
       - if: steps.release.outputs.release_created == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: gitlab-pipelines-multi-${{ github.sha }}
+          name: gitlab-pipelines-multi-instance-${{ github.sha }}
       - if: steps.release.outputs.release_created == 'true'
         run: |
-          vsix="gitlab-pipelines-multi-${VERSION}.vsix"
+          vsix="gitlab-pipelines-multi-instance-${VERSION}.vsix"
           if [ ! -f "$vsix" ]; then
             echo "::error::The package artifact has no $vsix, so the GitHub Release $TAG has no .vsix. Found: $(printf '%s ' ./*.vsix)"
             exit 1
@@ -141,7 +141,7 @@ jobs:
           TAG: ${{ steps.release.outputs.tag_name }}
           VERSION: ${{ steps.release.outputs.version }}
 
-  # Publishes the release to the VS Code Marketplace as danglebz.gitlab-pipelines-multi (ADR 0013). It runs only
+  # Publishes the release to the VS Code Marketplace as danglebz.gitlab-pipelines-multi-instance (ADR 0013). It runs only
   # right after `release` has created a release, and sends the same .vsix that is attached to the GitHub Release.
   # Trusted Publishing: the Marketplace trusts this repository, this workflow file and the `marketplace`
   # environment, so `vsce publish --oidc` swaps GitHub's OIDC token for a short-lived Marketplace credential.
@@ -166,8 +166,8 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: gitlab-pipelines-multi-${{ github.sha }}
+          name: gitlab-pipelines-multi-instance-${{ github.sha }}
       # --skip-duplicate makes a re-run safe once the version is up. stdin from /dev/null, so no prompt can wait.
-      - run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath "gitlab-pipelines-multi-${VERSION}.vsix" < /dev/null
+      - run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath "gitlab-pipelines-multi-instance-${VERSION}.vsix" < /dev/null
         env:
           VERSION: ${{ needs.release.outputs.version }}
