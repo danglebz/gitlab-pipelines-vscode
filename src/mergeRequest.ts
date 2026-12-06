@@ -181,6 +181,22 @@ export function mergeStatusKey(mr: GlMergeRequestDetail): string {
   return 'unchecked';
 }
 
+/** What a merge from the overview will do: it sends neither setting, so the merge request's own apply. */
+export interface MergeSettings {
+  deleteSourceBranch: boolean;
+  squash: boolean;
+}
+
+/** `force_remove_source_branch` and `squash_on_merge` (or `squash` on instances before GitLab 16.4); missing reads as false. */
+export function mergeSettings(mr: GlMergeRequestDetail): MergeSettings {
+  return { deleteSourceBranch: mr.force_remove_source_branch === true, squash: (mr.squash_on_merge ?? mr.squash) === true };
+}
+
+/** A head SHA the overview can send with approve and merge: 40 or 64 lower-case hex digits. */
+export function isCommitSha(sha: unknown): sha is string {
+  return typeof sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha);
+}
+
 export interface MergeRequestDetail {
   mr: GlMergeRequestDetail;
   /** `projectPathFromWebUrl(mr.web_url, baseUrl)`, else `references.full` minus `!<iid>`, else the path asked for, else ''. */
@@ -195,6 +211,10 @@ export interface MergeRequestDetail {
   commitsError?: string;
   /** Undefined when the approvals could not be read. */
   approvedBy: GlUser[] | undefined;
+  /** The token's user has approved. Undefined when GitLab did not say (the approvals could not be read, or an older instance). */
+  userHasApproved?: boolean;
+  /** The token's user may approve now. Undefined when GitLab did not say. */
+  userCanApprove?: boolean;
   /** Ms epoch of the load. */
   fetchedAt: number;
 }
@@ -253,6 +273,9 @@ export async function loadMergeRequestDetail(client: GitLabClient, ref: MergeReq
     approvedBy: approvals.ok ? approvedUsers(approvals.value) : undefined,
     fetchedAt: Date.now(),
   };
+  const mine = approvals.ok ? approvals.value : undefined;
+  if (typeof mine?.user_has_approved === 'boolean') detail.userHasApproved = mine.user_has_approved;
+  if (typeof mine?.user_can_approve === 'boolean') detail.userCanApprove = mine.user_can_approve;
   if (commits.ok) {
     detail.commits = onlyObjects<GlCommit>(commits.value.items);
     detail.moreCommits = commits.value.more;

@@ -25,8 +25,8 @@
   - `src/gitlab.ts`, `src/logFormat.ts`, `src/util.ts` and `src/leader.ts` must not import `vscode`, because `pnpm test` and `pnpm smoke` run them in plain Node. `pnpm lint` enforces this, including imports of other `src` modules
   - Relative imports keep the `.ts` extension (`./gitlab.ts`). `pnpm lint` enforces this
   - Tokens live only in SecretStorage (`src/accounts.ts`). They never go in settings, globalState, logs or test fixtures
-  - `pnpm smoke` makes GET requests only. Never add retry, cancel or play calls to it
-  - Write actions (retry, cancel, play) stay gated on `;rw;` in the tree item's `contextValue` and on `gitlabPipelines.confirmActions`
+  - `pnpm smoke` makes GET requests only. Never add retry, cancel, play, approve or merge calls to it
+  - Write actions (retry, cancel, play) stay gated on `;rw;` in the tree item's `contextValue` and on `gitlabPipelines.confirmActions`. In the merge request overview, approve, revoke and merge stay gated on `canWrite` through `availableActions` and `acceptMessage`, and send the head SHA; approve and revoke follow `confirmActions`, merge always confirms (ADR 0015)
   - A new setting goes in three places: `package.json` `contributes.configuration`, `src/config.ts` and the Settings table in README
   - UI strings, comments and test data are in English
   - `dist/` and `*.vsix` are build output (gitignored). Never commit them

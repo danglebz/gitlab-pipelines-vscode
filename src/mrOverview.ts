@@ -2,10 +2,20 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { AccountStore } from './accounts.ts';
 import { getConfig } from './config.ts';
-import { errorMessage } from './gitlab.ts';
+import { GitLabError, errorMessage, type GitLabClient } from './gitlab.ts';
 import type { JobLogProvider } from './jobLog.ts';
-import { displayState, loadMergeRequestDetail, mergeStatusKey, overviewKey, type MergeRequestDetail, type MergeRequestRef } from './mergeRequest.ts';
-import { acceptMessage, loadErrorFrom, renderSections, renderShell, type LoadError, type OverviewState, type Sections } from './mrPage.ts';
+import { displayState, loadMergeRequestDetail, mergeSettings, mergeStatusKey, overviewKey, type MergeRequestDetail, type MergeRequestRef } from './mergeRequest.ts';
+import {
+  acceptMessage,
+  availableActions,
+  loadErrorFrom,
+  renderSections,
+  renderShell,
+  type LoadError,
+  type MergeRequestAction,
+  type OverviewState,
+  type Sections,
+} from './mrPage.ts';
 import { neutralizeLinks } from './util.ts';
 
 const VIEW_TYPE = 'gitlabPipelines.mergeRequest';
@@ -20,6 +30,32 @@ const COMPUTING = new Set(['unchecked', 'checking', 'preparing']);
 const QUICK_WAITS: readonly number[] = [3_000, 10_000];
 
 const SECTION_KEYS = ['title', 'banner', 'header', 'main', 'aside'] as const satisfies ReadonlyArray<keyof Sections>;
+
+/** How each action reads in a message: "Could not merge !29", "$(check) Merged !29". */
+const ACTION_WORDS: Record<MergeRequestAction, { verb: string; done: string }> = {
+  approve: { verb: 'approve', done: 'Approved' },
+  unapprove: { verb: 'revoke the approval of', done: 'Revoked the approval of' },
+  merge: { verb: 'merge', done: 'Merged' },
+};
+
+/** The reason an action failed. A 409 means the head SHA the user saw is no longer the branch's head: nothing was done. */
+function actionError(e: unknown): string {
+  const message = errorMessage(e);
+  if (e instanceof GitLabError && e.status === 409) return `${message} — the source branch has new commits since this tab loaded. Check them, then try again`;
+  return message;
+}
+
+/** Sends one action. `projectId` and `sha` come from the data the user saw, never from the page. */
+function send(client: GitLabClient, action: MergeRequestAction, projectId: number, iid: number, sha: string): Promise<void> {
+  switch (action) {
+    case 'approve':
+      return client.approveMergeRequest(projectId, iid, sha);
+    case 'unapprove':
+      return client.unapproveMergeRequest(projectId, iid);
+    case 'merge':
+      return client.mergeMergeRequest(projectId, iid, sha);
+  }
+}
 
 /** The time shown in "Last updated HH:MM:SS", as the page's own toolbar writes it. */
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString('en-GB');
@@ -91,9 +127,13 @@ export class MergeRequestOverview implements vscode.Disposable {
     private readonly logs: JobLogProvider,
   ) {
     this.subs = [
-      // A removed account stops its tabs; any other change to the accounts is none of the tabs' business.
+      // A removed account stops its tabs. Any other change may turn write access on or off (a new token, read-only mode),
+      // which shows or hides the action buttons; `post` sends only what changed.
       store.onDidChange(() => {
-        for (const tab of [...this.tabs.values()]) if (!this.store.get(tab.accountId)) this.markRemoved(tab);
+        for (const tab of [...this.tabs.values()]) {
+          if (!this.store.get(tab.accountId)) this.markRemoved(tab);
+          else this.post(tab);
+        }
       }),
       // A new poll interval applies to the timers already waiting.
       vscode.workspace.onDidChangeConfiguration((e) => {
@@ -212,6 +252,8 @@ export class MergeRequestOverview implements vscode.Disposable {
       jobIds: new Set(tab.state.detail?.jobs.map((j) => j.id)),
       errorKind: tab.state.error?.kind,
       removed: tab.removed,
+      // One action at a time: while one runs, the page shows every action button disabled, and none is accepted.
+      actions: tab.state.acting === undefined ? availableActions(this.viewState(tab)) : new Set(),
     });
     switch (accepted?.type) {
       case 'ready':
@@ -229,7 +271,75 @@ export class MergeRequestOverview implements vscode.Disposable {
       case 'updateToken':
         void this.updateToken(tab);
         break;
+      case 'approve':
+      case 'unapprove':
+      case 'merge':
+        void this.act(tab, accepted.type);
+        break;
     }
+  }
+
+  /** The tab's state as the page is built from it: write access is read from the account each time, so a change shows at the next post. */
+  private viewState(tab: Tab): OverviewState {
+    const account = this.store.get(tab.accountId);
+    return { ...tab.state, now: Date.now(), canWrite: account !== undefined && this.store.canWrite(account) };
+  }
+
+  /**
+   * Approve, Revoke Approval or Merge, after `acceptMessage` saw its button on the page. Merge always asks first; approve and
+   * revoke ask while `confirmActions` is on. The head SHA is the one on the page when the button was clicked, so a branch that
+   * moved on while the dialog was open makes GitLab refuse (409) instead of acting on commits nobody looked at. Then a load
+   * shows the result. Never rejects.
+   */
+  private async act(tab: Tab, action: MergeRequestAction): Promise<void> {
+    const detail = tab.state.detail;
+    const account = this.store.get(tab.accountId);
+    if (!detail || !account || tab.state.acting !== undefined) return;
+    const { mr } = detail;
+    const sha = mr.sha ?? '';
+    const where = `${detail.projectPath || mr.web_url} · ${account.label}`;
+    if (!(await this.confirm(action, detail, where))) return;
+    if (tab.disposed || tab.removed || tab.state.acting !== undefined) return;
+
+    tab.state = { ...tab.state, acting: action };
+    this.post(tab);
+    const words = ACTION_WORDS[action];
+    try {
+      // Read again: the token may have changed, or the account been locked, while the dialog was open.
+      const current = this.store.get(tab.accountId);
+      if (!current || !this.store.canWrite(current)) throw new Error(`Account ${account.label} is read-only`);
+      const client = await this.store.client(current);
+      if (!client) throw new Error(NO_TOKEN);
+      await send(client, action, mr.project_id, mr.iid, sha);
+      vscode.window.setStatusBarMessage(`$(check) ${words.done} !${mr.iid}`, 4000);
+    } catch (e) {
+      void vscode.window.showErrorMessage(neutralizeLinks(`Could not ${words.verb} !${mr.iid}: ${actionError(e)}`));
+    }
+    if (tab.disposed) return;
+    tab.state = { ...tab.state, acting: undefined };
+    if (tab.removed) return;
+    this.post(tab);
+    void this.load(tab, { supersede: true });
+  }
+
+  /** The modal before an action. Merge always asks; approve and revoke only while `confirmActions` is on. */
+  private async confirm(action: MergeRequestAction, detail: MergeRequestDetail, where: string): Promise<boolean> {
+    const { mr } = detail;
+    if (action === 'merge') {
+      const settings = mergeSettings(mr);
+      const lines = [
+        `${mr.source_branch} → ${mr.target_branch}`,
+        settings.deleteSourceBranch ? 'The source branch will be deleted.' : 'The source branch will be kept.',
+        settings.squash ? 'The commits will be squashed.' : 'The commits will not be squashed.',
+        where,
+      ];
+      const pick = await vscode.window.showWarningMessage(neutralizeLinks(`Merge !${mr.iid} into ${mr.target_branch}?`), { modal: true, detail: lines.join('\n') }, 'Merge');
+      return pick === 'Merge';
+    }
+    if (!getConfig().confirmActions) return true;
+    const [question, button] = action === 'approve' ? [`Approve !${mr.iid}?`, 'Approve'] : [`Revoke your approval of !${mr.iid}?`, 'Revoke Approval'];
+    const pick = await vscode.window.showWarningMessage(neutralizeLinks(question), { modal: true, detail: `${mr.title}\n${where}` }, button);
+    return pick === button;
   }
 
   /** `jobId` passed `acceptMessage`, so it is a job of the data on the page. The extension reads the project from that job, never from the message. */
@@ -368,12 +478,12 @@ export class MergeRequestOverview implements vscode.Disposable {
    */
   private render(tab: Tab): Sections | undefined {
     try {
-      return renderSections({ ...tab.state, now: Date.now() });
+      return renderSections(this.viewState(tab));
     } catch {
       tab.state = { ...tab.state, detail: undefined, refreshing: false, error: { kind: 'other', message: UNDRAWABLE } };
     }
     try {
-      return renderSections({ ...tab.state, now: Date.now() });
+      return renderSections(this.viewState(tab));
     } catch {
       return undefined;
     }
