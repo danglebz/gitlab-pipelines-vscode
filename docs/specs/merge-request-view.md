@@ -392,7 +392,7 @@ export class MergeRequestTree implements vscode.TreeDataProvider<MrNode>, vscode
 // src/mrOverview.ts
 export class MergeRequestOverview implements vscode.Disposable {
   constructor(store: AccountStore, logs: JobLogProvider);
-  /** Path refs resolve the project id first (window progress "Opening !<iid>…"), then reveal or create the panel by overviewKey. */
+  /** Path refs resolve the project id first (notification progress "Opening !<iid>…"; window progress before 2.2.0), then reveal or create the panel by overviewKey. */
   open(accountId: string, ref: MergeRequestRef): Promise<void>;
 }
 ```
