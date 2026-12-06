@@ -12,6 +12,7 @@
 | Merge request state | A codicon plus the lowercase state word: open `git-pull-request`, merged `git-merge`, closed `git-pull-request-closed`, draft `git-pull-request-draft`. The word always appears next to the icon or in the tooltip; colour alone never carries the state. |
 | Merge request overview tab | One tab per merge request; opening it again focuses the existing tab. Title `!<iid> <title>`. |
 | Icon button in the merge request overview | Inline SVG (the webview has no codicon font), `aria-label` and `title` with the action's name, a 28 px target, the `focusBorder` outline, colours from theme variables only. Animation only when `prefers-reduced-motion` allows it. |
+| Terminal link | Only on a merge request URL that an account can open (`src/terminalLinks.ts`); every other URL keeps the terminal's own link. The tooltip is the command title, "Open Merge Request", and VS Code adds the click hint. |
 | Command title | Title Case, under the category "GitLab Pipelines", no trailing "…" even when the command prompts for input. Commands that need a tree node are hidden from the Command Palette. |
 | Input prompt | `prompt` is a noun label ("Merge request URL"). `placeHolder` is an example value. Validation is one short phrase with no period, and nothing while the field is empty. Esc closes silently. |
 

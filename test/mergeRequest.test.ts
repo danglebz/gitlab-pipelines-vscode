@@ -10,6 +10,7 @@ import { GitLabClient, GitLabError, isAllowedRedirect, type GlMergeRequestDetail
 import {
   dashboardUrl,
   displayState,
+  findMergeRequestUrls,
   isMergeRequestUrl,
   loadMergeRequestDetail,
   matchMergeRequestUrl,
@@ -325,6 +326,66 @@ test('isMergeRequestUrl rejects anything else', () => {
   ]) {
     assert.equal(isMergeRequestUrl(input), false, JSON.stringify(input));
   }
+});
+
+/** The URLs findMergeRequestUrls reports, each with the text at its range, so the indexes are checked too. */
+function linksIn(line: string, accounts: readonly AccountRef[]): Array<{ url: string; at: string }> {
+  return findMergeRequestUrls(line, accounts).map(({ start, length, url }) => ({ url, at: line.slice(start, start + length) }));
+}
+
+test('findMergeRequestUrls finds a merge request URL of an instance with an account, at its exact place in the line', () => {
+  const line = `View merge request at ${MR_URL}`;
+  assert.deepEqual(findMergeRequestUrls(line, ONE), [{ start: 'View merge request at '.length, length: MR_URL.length, url: MR_URL }]);
+});
+
+test('findMergeRequestUrls leaves out the punctuation and brackets around a URL, and keeps its suffix, query and fragment', () => {
+  const cases: Array<[string, string]> = [
+    [`See ${MR_URL}.`, MR_URL],
+    [`(${MR_URL}),`, MR_URL],
+    [`[!510](${MR_URL})`, MR_URL],
+    [`<${MR_URL}>`, MR_URL],
+    [`"${MR_URL}"`, MR_URL],
+    [`'${MR_URL}'`, MR_URL],
+    [`\`${MR_URL}\``, MR_URL],
+    [`${MR_URL}/diffs;`, `${MR_URL}/diffs`],
+    [`${MR_URL}?tab=pipelines!`, `${MR_URL}?tab=pipelines`],
+    [`${MR_URL}#note_42:`, `${MR_URL}#note_42`],
+  ];
+  for (const [line, url] of cases) {
+    assert.deepEqual(linksIn(line, ONE), [{ url, at: url }], line);
+  }
+});
+
+test('findMergeRequestUrls finds every merge request URL on a line, and only those', () => {
+  const other = `${BASE}/acme/web/-/merge_requests/7`;
+  const line = `${MR_URL} and ${other}, not ${BASE}/acme/web/-/pipelines/9 or ${BASE}/acme/web/-/merge_requests/new`;
+  assert.deepEqual(linksIn(line, ONE), [
+    { url: MR_URL, at: MR_URL },
+    { url: other, at: other },
+  ]);
+});
+
+test('findMergeRequestUrls leaves out a URL that no account can open, so the terminal keeps its own link', () => {
+  for (const line of [
+    'https://git.example.org/acme/api/-/merge_requests/510',
+    'https://gitlab.example.com.evil.example/acme/api/-/merge_requests/510',
+    'https://user@gitlab.example.com/acme/api/-/merge_requests/510',
+    'http://gitlab.example.com/acme/api/-/merge_requests/510',
+    'https://gitlab.example.com:8443/acme/api/-/merge_requests/510',
+    'gitlab.example.com/acme/api/-/merge_requests/510',
+    'ftp://gitlab.example.com/acme/api/-/merge_requests/510',
+    'https://gitlab.example.com/acme/api/-/merge_requests/0',
+  ]) {
+    assert.deepEqual(findMergeRequestUrls(line, ONE), [], line);
+  }
+  assert.deepEqual(findMergeRequestUrls(`${MR_URL}`, []), [], 'no accounts at all');
+});
+
+test('findMergeRequestUrls matches an instance installed under a sub-path only below that path', () => {
+  const sub: AccountRef[] = [{ id: 'acc-sub', baseUrl: 'https://example.com/gitlab' }];
+  const url = 'https://example.com/gitlab/acme/api/-/merge_requests/3';
+  assert.deepEqual(linksIn(`open ${url}`, sub), [{ url, at: url }]);
+  assert.deepEqual(findMergeRequestUrls('https://example.com/acme/api/-/merge_requests/3', sub), []);
 });
 
 test('matchMergeRequestUrl matches the account by base URL and returns the project path and iid', () => {
