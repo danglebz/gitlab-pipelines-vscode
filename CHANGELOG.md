@@ -2,6 +2,17 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.0.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v1.1.0...v2.0.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* the extension ID is now danglebz.gitlab-pipelines-multi-instance. Uninstall danglebz.gitlab-pipelines-multi, reload VS Code and add your accounts again.
+
+### Added
+
+* rename the extension to gitlab-pipelines-multi-instance ([468247a](https://github.com/danglebz/gitlab-pipelines-vscode/commit/468247aff15e4515b8dae88db6071af693ccc34f))
+
 ## [1.1.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v1.0.0...v1.1.0) (2026-12-03)
 
 
