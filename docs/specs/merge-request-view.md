@@ -8,6 +8,8 @@ The extension gets a second view, **Merge Requests**, and a **merge request over
 
 Phase 1 is view only. Every request it adds is a GET, so a `read_api` token is enough.
 
+> **Later change (2.2.0):** the overview now offers Approve, Revoke Approval and Merge, with an `api` token. See ADR 0015 in `docs/adr/`. Where this spec says the overview is view only, ADR 0015 takes over; the rest of the spec stands.
+
 Terms follow `GLOSSARY.md`; UI rules follow `DESIGN.md`.
 
 ## 2. Decisions (settled with the user, 2026-12-02)

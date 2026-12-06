@@ -108,6 +108,12 @@ export interface GlMergeRequestDetail extends GlMergeRequest {
   milestone?: GlMilestone | null;
   merged_at?: string | null;
   closed_at?: string | null;
+  /** The merge request's own "Delete source branch" setting: a merge without `should_remove_source_branch` follows it. */
+  force_remove_source_branch?: boolean | null;
+  /** The merge request's own "Squash commits" setting. */
+  squash?: boolean;
+  /** Whether the merge will squash, with the project's setting applied (GitLab 16.4 and later). */
+  squash_on_merge?: boolean;
 }
 
 export interface GlCommit {
@@ -123,6 +129,10 @@ export interface GlCommit {
 export interface GlApprovals {
   approved?: boolean;
   approved_by: Array<{ user: GlUser }>;
+  /** The token's user has approved. */
+  user_has_approved?: boolean;
+  /** The token's user may approve now. */
+  user_can_approve?: boolean;
 }
 
 export type MergeRequestGroup = 'review_requested' | 'assigned' | 'created';
@@ -237,6 +247,12 @@ function mergeRequestIid(iid: number): number {
   return iid;
 }
 
+/** A commit SHA as GitLab writes it: 40 (SHA-1) or 64 (SHA-256) hex digits. */
+function commitSha(sha: string): string {
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) throw new RangeError('A commit SHA must be 40 or 64 lower-case hex digits');
+  return sha;
+}
+
 function pageSize(perPage: number): number {
   if (!Number.isSafeInteger(perPage) || perPage <= 0) throw new RangeError('A page size must be a positive integer');
   return perPage;
@@ -246,9 +262,9 @@ const MAX_REDIRECTS = 3;
 const REDIRECT_REFUSED = ' — the token is not sent there; SSO or Cloudflare Access may be in the way';
 /** The 3xx statuses a GET follows (spec §7.2). Any other 3xx, with or without a Location, is an HTTP error. */
 const GET_REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
-/** The only 3xx statuses a POST follows: they keep the method and the body. */
+/** The only 3xx statuses a write (POST, PUT) follows: they keep the method and the body. */
 const POST_REDIRECT_STATUSES: ReadonlySet<number> = new Set([307, 308]);
-/** A POST (retry, cancel, play) is never turned into another request: the action has run once already. */
+/** A write (retry, cancel, play, approve, merge) is never turned into another request: the action may have run once already. */
 const POST_REDIRECT_REFUSED = 'GitLab answered with a redirect — the action was not sent again';
 
 /** `Location` resolved against the URL that sent it (it may be relative), or `undefined` when it does not parse. */
@@ -294,7 +310,7 @@ export class GitLabClient {
     this.#timeoutMs = timeoutMs;
   }
 
-  async #send(method: 'GET' | 'POST', path: string, query?: Query): Promise<Response> {
+  async #send(method: 'GET' | 'POST' | 'PUT', path: string, query?: Query): Promise<Response> {
     let url = new URL(`${this.baseUrl}/api/v4/${path}`);
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v === undefined) continue;
@@ -317,8 +333,8 @@ export class GitLabClient {
         throw new GitLabError(networkMessage(e, url.host), undefined);
       }
       // A GET follows 301, 302, 303, 307 and 308 only: any other 3xx (300, 304, 305, 306 ...) is an HTTP error here (F25).
-      // A POST looks at every 3xx that has a Location, so the origin check below always runs first.
-      const redirecting = res.status >= 300 && res.status < 400 && (method === 'POST' || GET_REDIRECT_STATUSES.has(res.status));
+      // A write (POST, PUT) looks at every 3xx that has a Location, so the origin check below always runs first.
+      const redirecting = res.status >= 300 && res.status < 400 && (method !== 'GET' || GET_REDIRECT_STATUSES.has(res.status));
       const location = redirecting ? res.headers.get('location') : null;
       if (location === null) {
         if (!res.ok) throw new GitLabError(httpMessage(res.status, await readDetail(res)), res.status);
@@ -331,8 +347,8 @@ export class GitLabClient {
         throw new GitLabError(`Redirected to ${target ? target.host || target.protocol : 'an unreadable address'}${REDIRECT_REFUSED}`, res.status, 'redirect');
       }
       // Allowlist: only 307 and 308 keep the method. After any other 3xx (301, 302, 303, 300, 304 ...) the action may
-      // already have run, and following it would send the POST again (F15).
-      if (method === 'POST' && !POST_REDIRECT_STATUSES.has(res.status)) {
+      // already have run, and following it would send the write again (F15).
+      if (method !== 'GET' && !POST_REDIRECT_STATUSES.has(res.status)) {
         throw new GitLabError(POST_REDIRECT_REFUSED, res.status, 'redirect');
       }
       if (hops >= MAX_REDIRECTS) throw new GitLabError('Too many redirects', res.status, 'redirect');
@@ -340,7 +356,7 @@ export class GitLabClient {
     }
   }
 
-  async #json<T>(method: 'GET' | 'POST', path: string, query?: Query): Promise<{ data: T; res: Response }> {
+  async #json<T>(method: 'GET' | 'POST' | 'PUT', path: string, query?: Query): Promise<{ data: T; res: Response }> {
     const res = await this.#send(method, path, query);
     const type = res.headers.get('content-type') ?? '';
     if (!type.includes('json')) {
@@ -491,6 +507,32 @@ export class GitLabClient {
 
   async #post<T>(path: string): Promise<T> {
     return (await this.#json<T>('POST', path)).data;
+  }
+
+  /** A write whose answer is not used: the overview loads the merge request again afterwards. The body is read and dropped. */
+  async #act(method: 'POST' | 'PUT', path: string, query?: Query): Promise<void> {
+    await discardBody(await this.#send(method, path, query));
+  }
+
+  /**
+   * Approves as the token's user. `sha` is the head the user saw: when the source branch has moved on since, GitLab
+   * answers 409 and approves nothing.
+   */
+  async approveMergeRequest(projectId: number, iid: number, sha: string): Promise<void> {
+    await this.#act('POST', `projects/${projectSegment(projectId)}/merge_requests/${mergeRequestIid(iid)}/approve`, { sha: commitSha(sha) });
+  }
+
+  /** Takes back the token's user's approval. */
+  async unapproveMergeRequest(projectId: number, iid: number): Promise<void> {
+    await this.#act('POST', `projects/${projectSegment(projectId)}/merge_requests/${mergeRequestIid(iid)}/unapprove`);
+  }
+
+  /**
+   * Merges now. Sends neither `should_remove_source_branch` nor `squash`, so the merge request's own settings apply.
+   * `sha` is the head the user saw: when the source branch has moved on since, GitLab answers 409 and merges nothing.
+   */
+  async mergeMergeRequest(projectId: number, iid: number, sha: string): Promise<void> {
+    await this.#act('PUT', `projects/${projectSegment(projectId)}/merge_requests/${mergeRequestIid(iid)}/merge`, { sha: commitSha(sha) });
   }
 
   retryJob(projectId: number, jobId: number): Promise<GlJob> {

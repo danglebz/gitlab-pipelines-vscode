@@ -11,6 +11,7 @@ import sanitizeHtml from 'sanitize-html';
 import {
   acceptMessage,
   accountHref,
+  availableActions,
   escapeHtml,
   loadErrorFrom,
   mergeStatusLine,
@@ -20,6 +21,7 @@ import {
   sanitizeDescription,
   type AcceptedMessage,
   type LoadErrorKind,
+  type MergeRequestAction,
   type OverviewState,
 } from '../src/mrPage.ts';
 
@@ -357,12 +359,13 @@ test('renderShell: the CSS uses only --vscode-* colours and has no URL', () => {
   assert.match(style, /260px/, 'the sidebar is 260 px wide');
 });
 
-test('renderShell: the script speaks only ready, refresh, openJobLog and updateToken, and builds selectors with CSS.escape', () => {
+test('renderShell: the script speaks only ready, refresh, openJobLog, updateToken, approve, unapprove and merge, and builds selectors with CSS.escape', () => {
   const { script } = shellParts('n0nce');
   assert.ok(script.length > 0);
-  for (const type of ['ready', 'refresh', 'openJobLog', 'updateToken']) assert.ok(script.includes(`'${type}'`), type);
+  for (const type of ['ready', 'refresh', 'openJobLog', 'updateToken', 'approve', 'unapprove', 'merge']) assert.ok(script.includes(`'${type}'`), type);
   const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['openJobLog', 'ready', 'refresh', 'updateToken']);
+  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken']);
+  assert.equal((script.match(/postMessage\(/g) ?? []).length, sent.length, 'every message has a literal type: none is copied from the page');
   assert.ok(script.includes("'update'"), 'it listens for update');
   assert.ok(script.includes('CSS.escape'));
   assert.ok(script.includes('textContent') && /document\.title\s*=/.test(script), 'title and announce are set as text');
@@ -405,7 +408,7 @@ test('script (F5): scroll, open stages and Show More are saved with vscode.setSt
   assert.match(script, /addEventListener\('scroll'/, 'scroll is saved (debounced)');
   assert.ok(script.includes('setTimeout'), 'scroll is debounced');
   const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['openJobLog', 'ready', 'refresh', 'updateToken'], 'saving state sends no message');
+  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken'], 'saving state sends no message');
 });
 
 test('script (F6): when the focused control goes away and its section has no heading, focus falls to the header Refresh button, else the h1', () => {
@@ -936,7 +939,7 @@ const show = (value: unknown): string => {
   }
 };
 
-test('acceptMessage: a message is accepted only when it is an object whose type is one of ready, refresh, openJobLog and updateToken', () => {
+test('acceptMessage: a message is accepted only when it is an object whose type is one of ready, refresh, openJobLog, updateToken and the three actions', () => {
   for (const msg of [undefined, null, 'ready', 42, true, 0n, Symbol('x'), [], ['ready'], () => 'ready', {}, { type: undefined }, { type: null }, { type: 1 }, { type: 'unknown' }, { type: 'READY' }, { type: ' ready' }, { type: 'ready ' }, { type: ['ready'] }, { type: { toString: () => 'ready' } }, { type: new String('ready') }, { kind: 'ready' }]) {
     assert.equal(acceptMessage(msg, gate({ errorKind: 'auth' })), undefined, show(msg));
   }
@@ -944,9 +947,10 @@ test('acceptMessage: a message is accepted only when it is an object whose type 
   assert.deepEqual(acceptMessage({ type: 'refresh' }, gate()), { type: 'refresh' });
   assert.deepEqual(acceptMessage({ type: 'openJobLog', jobId: 7001 }, gate()), { type: 'openJobLog', jobId: 7001 });
   assert.deepEqual(acceptMessage({ type: 'updateToken' }, gate({ errorKind: 'auth' })), { type: 'updateToken' });
+  for (const type of ['approve', 'unapprove', 'merge']) assert.equal(acceptMessage({ type }, gate({ errorKind: 'auth' })), undefined, `${type} without actions`);
 });
 
-test('acceptMessage (F32): a type that only looks like refresh, openJobLog or updateToken is ignored, whatever its shape', () => {
+test('acceptMessage (F32): a type that only looks like refresh, openJobLog, updateToken or an action is ignored, whatever its shape', () => {
   const shapes = (name: string): unknown[] => [
     [name],
     [name, name],
@@ -980,9 +984,9 @@ test('acceptMessage (F32): a type that only looks like refresh, openJobLog or up
       }
     },
   ];
-  const open = gate({ errorKind: 'auth' });
-  const extra = { jobId: 7001 }; // a valid jobId and an auth error: the type is the only thing wrong
-  for (const name of ['refresh', 'openJobLog', 'updateToken', 'ready']) {
+  const open = gate({ errorKind: 'auth', actions: new Set<MergeRequestAction>(['approve', 'unapprove', 'merge']) });
+  const extra = { jobId: 7001 }; // a valid jobId, an auth error and every action on offer: the type is the only thing wrong
+  for (const name of ['refresh', 'openJobLog', 'updateToken', 'ready', 'approve', 'unapprove', 'merge']) {
     for (const type of shapes(name)) {
       assert.equal(acceptMessage({ type, ...extra }, open), undefined, `${name}: ${show(type)}`);
       assert.equal(acceptMessage({ type }, open), undefined, `${name}: ${show(type)}, no jobId`);
@@ -1826,7 +1830,7 @@ test('script: the description clamp is handled by the script: Show More and Show
   assert.match(script, /hasAttribute\('data-clamp-toggle'\)\) s = '\[data-clamp-toggle\]'/, 'the toggle is found again after an update, so focus stays on it');
   assert.ok(!/innerHTML\s*=\s*[^;]*(?:Show|clamp)/i.test(script), 'the button text is set as text');
   const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['openJobLog', 'ready', 'refresh', 'updateToken'], 'the clamp sends nothing');
+  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken'], 'the clamp sends nothing');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -2715,5 +2719,125 @@ test('R13: a description over the limit is not kept in the memo', () => {
     assert.equal(runs, 1, 'and none of them ran the sanitizer');
   } finally {
     delete defaults.textFilter;
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Approve, Revoke Approval and Merge: which the page offers, how they look, and what the gate lets through
+// ---------------------------------------------------------------------------------------------
+
+const HEAD = 'c'.repeat(40);
+/** A merge request the token's user can approve and merge: open, ready to merge, with a head SHA, on an `api` account. */
+const actionable = (over: Partial<OverviewState> = {}, mrOver: Partial<GlMergeRequestDetail> = {}, detailOver: Partial<MergeRequestDetail> = {}): OverviewState =>
+  loaded({ canWrite: true, ...over }, { sha: HEAD, detailed_merge_status: 'mergeable', ...mrOver }, { userCanApprove: true, userHasApproved: false, ...detailOver });
+const actionsFor = (st: OverviewState): string[] => [...availableActions(st)].sort();
+
+test('availableActions: an api account sees Approve and Merge on an open merge request that is ready to merge', () => {
+  assert.deepEqual(actionsFor(actionable()), ['approve', 'merge']);
+});
+
+test('availableActions: nothing without write access, while nothing is loaded, or after a failed load', () => {
+  for (const canWrite of [undefined, false]) assert.deepEqual(actionsFor(actionable({ canWrite })), [], `canWrite ${String(canWrite)}`);
+  assert.deepEqual(actionsFor({ ...actionable(), detail: undefined }), [], 'nothing loaded');
+  for (const kind of ['auth', 'notFound', 'network', 'other'] as const) {
+    assert.deepEqual(actionsFor(actionable({ error: { kind, message: 'x' } })), [], `error ${kind}: the page may be stale`);
+  }
+});
+
+test('availableActions: nothing on a merged or closed merge request', () => {
+  for (const state of ['merged', 'closed']) {
+    assert.deepEqual(actionsFor(actionable({}, { state }, { userHasApproved: true })), [], state);
+  }
+});
+
+test('availableActions: Revoke Approval instead of Approve once the user has approved, and it needs no SHA', () => {
+  assert.deepEqual(actionsFor(actionable({}, {}, { userHasApproved: true })), ['merge', 'unapprove']);
+  assert.deepEqual(actionsFor(actionable({}, { sha: undefined }, { userHasApproved: true, userCanApprove: true })), ['unapprove']);
+});
+
+test('availableActions: no Approve unless GitLab says the user can approve', () => {
+  for (const userCanApprove of [false, undefined]) {
+    assert.deepEqual(actionsFor(actionable({}, {}, { userCanApprove })), ['merge'], `userCanApprove ${String(userCanApprove)}`);
+  }
+  assert.deepEqual(actionsFor(actionable({}, {}, { userCanApprove: undefined, userHasApproved: undefined })), ['merge'], 'an instance that says nothing');
+});
+
+test('availableActions: Merge only when the merge status is mergeable; every other status, legacy ones included, keeps it off', () => {
+  for (const key of ['ci_still_running', 'ci_must_pass', 'need_rebase', 'conflict', 'discussions_not_resolved', 'not_approved', 'checking', 'unchecked', 'blocked_status', 'draft_status', 'something_new', '']) {
+    assert.deepEqual(actionsFor(actionable({}, { detailed_merge_status: key })), ['approve'], key);
+  }
+  assert.deepEqual(actionsFor(actionable({}, { detailed_merge_status: undefined, merge_status: 'can_be_merged' })), ['approve'], 'an instance without detailed_merge_status');
+});
+
+test('availableActions: a draft can be approved but not merged, and a locked merge request (a merge under way) is not merged again', () => {
+  assert.deepEqual(actionsFor(actionable({}, { draft: true })), ['approve']);
+  assert.deepEqual(actionsFor(actionable({}, { work_in_progress: true })), ['approve']);
+  assert.deepEqual(actionsFor(actionable({}, { state: 'locked' })), ['approve']);
+});
+
+test('availableActions: Approve and Merge need a head SHA of 40 or 64 lower-case hex digits', () => {
+  for (const sha of [undefined, '', 'abc1234', HEAD.toUpperCase(), 'g'.repeat(40), `${HEAD}0`, ` ${HEAD}`]) {
+    assert.deepEqual(actionsFor(actionable({}, { sha })), [], show(sha));
+  }
+  assert.deepEqual(actionsFor(actionable({}, { sha: 'd'.repeat(64) })), ['approve', 'merge'], 'SHA-256');
+});
+
+/** The action buttons of the Merge status section. */
+const actionButtonsOf = (st: OverviewState): Control[] => controlsOf(sectionOf(renderSections(st).main, 'status'));
+
+test('renderSections: Merge status shows Approve, then Merge as the primary button, under the status line; nothing without write access', () => {
+  const buttons = actionButtonsOf(actionable());
+  assert.deepEqual(buttons.map((b) => [b.tag, b.name, b.attrs['data-action'], b.attrs.type]), [
+    ['button', 'Approve', 'approve', 'button'],
+    ['button', 'Merge', 'merge', 'button'],
+  ]);
+  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn', 'btn btn-primary']);
+  assert.ok(buttons.every((b) => !('aria-disabled' in b.attrs)));
+  const status = sectionOf(renderSections(actionable()).main, 'status');
+  assert.ok(at(status, '<p class="status">') < at(status, 'data-action="approve"'), 'the buttons come after the status line');
+  assert.equal(textOf(sectionOf(renderSections(actionable({ canWrite: false })).main, 'status')), 'Merge status ✓ Ready to merge', 'read-only: only the line');
+});
+
+test('renderSections: Revoke Approval replaces Approve once the user has approved', () => {
+  assert.deepEqual(actionButtonsOf(actionable({}, {}, { userHasApproved: true })).map((b) => b.name), ['Revoke Approval', 'Merge']);
+});
+
+test('renderSections: while an action runs, its button names the work and every action button is aria-disabled', () => {
+  const cases: Array<[MergeRequestAction, Partial<MergeRequestDetail>, string[]]> = [
+    ['approve', {}, ['Approving…', 'Merge']],
+    ['unapprove', { userHasApproved: true }, ['Revoking…', 'Merge']],
+    ['merge', {}, ['Approve', 'Merging…']],
+  ];
+  for (const [acting, detailOver, names] of cases) {
+    const buttons = actionButtonsOf(actionable({ acting }, {}, detailOver));
+    assert.deepEqual(buttons.map((b) => b.name), names, acting);
+    assert.ok(buttons.every((b) => b.attrs['aria-disabled'] === 'true'), `${acting}: all disabled`);
+  }
+});
+
+test('renderSections: the note under Merge says what the merge request\'s own settings will do with the branch and the commits', () => {
+  const note = (mrOver: Partial<GlMergeRequestDetail>): string => textOf(/<p class="muted merge-note">[\s\S]*?<\/p>/.exec(sectionOf(renderSections(actionable({}, mrOver)).main, 'status'))?.[0] ?? '');
+  assert.equal(note({}), 'Merges into main. Keeps the source branch. Keeps the commits as they are.');
+  assert.equal(note({ force_remove_source_branch: true, squash_on_merge: true }), 'Merges into main. Deletes the source branch. Squashes the commits.');
+  assert.equal(note({ squash: true }), 'Merges into main. Keeps the source branch. Squashes the commits.', 'squash, from an instance without squash_on_merge');
+  assert.equal(note({ squash: true, squash_on_merge: false }), 'Merges into main. Keeps the source branch. Keeps the commits as they are.', 'squash_on_merge wins');
+  assert.equal(note({ force_remove_source_branch: null }), 'Merges into main. Keeps the source branch. Keeps the commits as they are.');
+  assert.equal(note({ target_branch: '<img src=x onerror=alert(1)>' }), 'Merges into <img src=x onerror=alert(1)>. Keeps the source branch. Keeps the commits as they are.', 'as text');
+  assert.ok(!sectionOf(renderSections(actionable({}, { target_branch: '<img src=x>' })).main, 'status').includes('<img'), 'escaped');
+  assert.ok(!sectionOf(renderSections(actionable({}, { draft: true })).main, 'status').includes('merge-note'), 'no note without Merge');
+});
+
+test('acceptMessage: approve, unapprove and merge pass only when the page offers them, and come back as { type } alone', () => {
+  const offered = new Set<MergeRequestAction>(['approve', 'merge']);
+  assert.deepEqual(acceptMessage({ type: 'approve', sha: 'x', url: 'https://evil.example' }, gate({ actions: offered })), { type: 'approve' });
+  assert.deepEqual(acceptMessage({ type: 'merge', squash: true, should_remove_source_branch: true }, gate({ actions: offered })), { type: 'merge' });
+  assert.equal(acceptMessage({ type: 'unapprove' }, gate({ actions: offered })), undefined, 'not offered');
+  assert.equal(acceptMessage({ type: 'merge' }, gate({ actions: new Set() })), undefined);
+  assert.equal(acceptMessage({ type: 'merge' }, gate({ actions: offered, removed: true })), undefined, 'the account is gone');
+});
+
+test('acceptMessage and availableActions together: a read-only page lets no action through', () => {
+  for (const st of [actionable({ canWrite: false }), actionable({ error: { kind: 'network', message: 'x' } }), actionable({}, { state: 'merged' })]) {
+    for (const type of ['approve', 'unapprove', 'merge']) assert.equal(acceptMessage({ type }, gate({ actions: availableActions(st) })), undefined, type);
   }
 });
