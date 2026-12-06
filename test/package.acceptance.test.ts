@@ -617,12 +617,12 @@ test('AC-7: the README shows the affiliation notice before its first ## heading'
 
 test('AC-7: Install leads with the Marketplace ID, then gives the .vsix from a release and the pnpm package build', () => {
   const install = markdownSection(readShipped('README.md'), /^Install$/, 2);
-  const marketplace = install.indexOf('code --install-extension danglebz.gitlab-pipelines-multi\n');
-  const release = install.indexOf('code --install-extension gitlab-pipelines-multi-<version>.vsix');
-  const build = install.indexOf('code --install-extension gitlab-pipelines-multi-*.vsix');
-  assert.notEqual(marketplace, -1, 'Install lacks `code --install-extension danglebz.gitlab-pipelines-multi`');
-  assert.notEqual(release, -1, 'Install lacks `code --install-extension gitlab-pipelines-multi-<version>.vsix`');
-  assert.notEqual(build, -1, 'Install lacks `code --install-extension gitlab-pipelines-multi-*.vsix`');
+  const marketplace = install.indexOf('code --install-extension danglebz.gitlab-pipelines-multi-instance\n');
+  const release = install.indexOf('code --install-extension gitlab-pipelines-multi-instance-<version>.vsix');
+  const build = install.indexOf('code --install-extension gitlab-pipelines-multi-instance-*.vsix');
+  assert.notEqual(marketplace, -1, 'Install lacks `code --install-extension danglebz.gitlab-pipelines-multi-instance`');
+  assert.notEqual(release, -1, 'Install lacks `code --install-extension gitlab-pipelines-multi-instance-<version>.vsix`');
+  assert.notEqual(build, -1, 'Install lacks `code --install-extension gitlab-pipelines-multi-instance-*.vsix`');
   assert.ok(marketplace < release && release < build, 'Install must give the Marketplace first, then the released .vsix, then the build from source');
   assert.ok(install.includes('pnpm package'), 'Install lacks `pnpm package`');
 });

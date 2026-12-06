@@ -20,7 +20,7 @@
   "pull-request-header": "Merging this pull request releases the version in its title: the CI `release` job tags it, publishes the GitHub Release and attaches the `.vsix`, then the `publish` job sends the same `.vsix` to the VS Code Marketplace. Merge it with `gh pr merge <number> --merge --admin -A <noreply address> -b ''` (CONTRIBUTING.md). Until then, every `feat`, `fix`, `perf`, `revert` or breaking change that reaches `main` is added here.",
   "packages": {
     ".": {
-      "package-name": "gitlab-pipelines-multi",
+      "package-name": "gitlab-pipelines-multi-instance",
       "changelog-path": "CHANGELOG.md"
     }
   }

@@ -1,5 +1,5 @@
 {
-  "name": "gitlab-pipelines-multi",
+  "name": "gitlab-pipelines-multi-instance",
   "displayName": "GitLab Pipelines (Multi-Instance)",
   "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications",
   "version": "1.1.0",
