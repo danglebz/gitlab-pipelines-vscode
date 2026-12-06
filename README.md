@@ -56,7 +56,7 @@ Not affiliated with or endorsed by GitLab Inc.
   - the reviewers (with ✓ once they approve), assignees, labels and milestone
 
   While the tab is visible and the merge request is open, it refreshes every `pollIntervalSeconds`. A merged or closed merge request doesn't refresh on its own. The overview is view only: you can't merge, comment or approve from VS Code.
-- **Open Merge Request** from a pipeline, a pasted URL, or a `vscode://` link. See [Opening a merge request](#opening-a-merge-request).
+- **Open Merge Request** from a pipeline, a pasted URL, a URL in the terminal, or a `vscode://` link. See [Opening a merge request](#opening-a-merge-request).
 
 ### Actions
 
@@ -143,7 +143,7 @@ Your projects appear in the Pipelines view, and your merge requests in the Merge
 
 ## Opening a merge request
 
-Click a merge request in the Merge Requests view to open its overview. There are three other ways in.
+Click a merge request in the Merge Requests view to open its overview. There are four other ways in.
 
 **From a pipeline.** A pipeline that ran for a merge request is shown as `!510` (its merge request number). Click the **Open Merge Request** button on it, or right-click → **Open Merge Request**.
 
@@ -157,6 +157,8 @@ https://gitlab.example.com/acme/api/-/merge_requests/510
 - The account is chosen by the instance in the URL, including instances installed under a sub-path. If you have several accounts on that instance, you pick one.
 - If no account matches, you're told so, with an **Add Account** button. That starts the normal Add Account flow with nothing filled in, and doesn't resume the open.
 - The token is only sent to the instance of the account that matched.
+
+**From the terminal.** A merge request URL in a terminal, such as the one `glab mr create` prints, opens its overview when you Ctrl+click it (Cmd+click on macOS). This works only for URLs of an instance you have an account on. Any other URL opens in the browser as usual. Like a link (below), it never offers Add Account. A link whose text differs from its URL, such as `!510` linking to the merge request, still opens in the browser, because the extension only sees the text.
 
 **From a link.** The extension handles links in this format:
 

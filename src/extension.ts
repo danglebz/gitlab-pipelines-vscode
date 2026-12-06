@@ -9,6 +9,7 @@ import { MergeRequestOverview } from './mrOverview.ts';
 import { MR_VIEW_ID, MergeRequestTree } from './mrTree.ts';
 import { Notifier } from './notifier.ts';
 import { StatusBar } from './statusBar.ts';
+import { registerTerminalLinks } from './terminalLinks.ts';
 import { PipelineTree, VIEW_ID } from './tree.ts';
 
 /** Settings that change what we fetch (vs. how we display it). */
@@ -57,6 +58,8 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     ...registerCommands({ store, dashboard, tree, logs, overview, mrTree }),
     // `vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=<merge request URL>` (activation event `onUri`).
     vscode.window.registerUriHandler({ handleUri: (uri) => openMergeRequestFromUri({ store, overview }, uri) }),
+    // Ctrl/Cmd+click on a merge request URL in the terminal.
+    registerTerminalLinks({ store, overview }),
     store.onDidChange(syncContext),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration('gitlabPipelines')) return;
