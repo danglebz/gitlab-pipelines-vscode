@@ -2,7 +2,7 @@
 
 ## Language
 
-**Merge request**: A GitLab merge request, referred to as `!<iid>` within its project. The extension views it, and from the overview it can approve, revoke an approval or merge it; it never comments on it.
+**Merge request**: A GitLab merge request, referred to as `!<iid>` within its project. The extension views it, and from the overview it can approve, revoke an approval, merge or comment on it.
 _Avoid_: pull request, PR
 
 **Merge request overview**: The editor tab that shows one merge request: its header, description, commits, CI, merge status and sidebar.

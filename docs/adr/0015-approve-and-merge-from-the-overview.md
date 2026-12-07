@@ -5,6 +5,7 @@
 Accepted, 2026-12-07.
 
 - Changes decision 2 of the merge request view spec (`docs/specs/merge-request-view.md`), which kept the overview view only. Comment, rebase, close and diff review stay out of scope.
+- Comments came later, in [0016](0016-comments-and-gitlab-layout-in-the-overview.md). Rebase, close and diff review are still out of scope.
 
 ## Context
 

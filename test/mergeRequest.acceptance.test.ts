@@ -55,7 +55,7 @@
 //   M6  AC-9, RF-4   one tab per merge request from the view, a pipeline, a URL and a link; the title `!<iid>` then `!<iid> <title>`
 //   M7  AC-10, RF-3  refresh timing (visible and open only), no second request while loading, stale answers dropped,
 //              account removed, double click on Refresh, merged merge request stops refreshing
-//   M8  keyboard only, light/dark/high-contrast themes, Show More / Show Less (page script), focus after load and refresh
+//   M8  keyboard only, light/dark/high-contrast themes, the comment box keeping its text across updates and a hidden tab (page script), focus after load and refresh
 // AC-2 and AC-10 have no automated test at all: the spec says "proved by manual check" (they live in vscode modules).
 // Not covered either: the http -> https redirect upgrade (the fake has no TLS; be-2 unit-tests the pure policy function),
 // and the random nonce per panel (made in mrOverview.ts, which imports vscode).
@@ -314,11 +314,19 @@ const WRITE_ACTIONS: Array<{ name: string; path: string; call: (client: GitLabCl
 const mrApiPath = (fake: FakeGitLab, project = PROJECT_PATH_ENCODED, iid = 510): string => `${fake.apiPath}/projects/${project}/merge_requests/${iid}`;
 
 /** Routes for one merge request and everything the loader asks for. Pass a reply to override one of them. */
-function serveMergeRequest(fake: FakeGitLab, over: { mr?: FakeReply; commits?: FakeReply; approvals?: FakeReply; jobs?: FakeReply } = {}): void {
+function serveMergeRequest(fake: FakeGitLab, over: { mr?: FakeReply; commits?: FakeReply; approvals?: FakeReply; jobs?: FakeReply; notes?: FakeReply } = {}): void {
   const base = mrApiPath(fake);
   fake.route('GET', base, over.mr ?? { json: mr({ web_url: `${fake.baseUrl}/${PROJECT_PATH}/-/merge_requests/510` }) });
   fake.route('GET', `${base}/commits`, over.commits ?? { json: COMMITS_3 });
   fake.route('GET', `${base}/approvals`, over.approvals ?? { json: { approved: true, approved_by: [{ user: BOB }] } satisfies GlApprovals });
+  // ADR 0016: the comments, newest first; the loader drops the system note.
+  fake.route('GET', `${base}/notes`, over.notes ?? {
+    json: [
+      { id: 902, body: 'Thanks, fixed.', author: JANE, created_at: '2026-12-02T10:40:00Z', system: false },
+      { id: 901, body: 'added 1 commit', author: JANE, created_at: '2026-12-02T10:35:00Z', system: true },
+      { id: 900, body: 'Why the retry?', author: BOB, created_at: '2026-12-02T10:30:00Z', system: false },
+    ],
+  });
   fake.route('GET', `${fake.apiPath}/projects/99/pipelines/5001/jobs`, over.jobs ?? { json: JOBS_42.slice(0, 3) });
 }
 
@@ -901,7 +909,7 @@ test('AC-6: loadMergeRequestDetail sends exactly the requests of the spec and re
     const loaded = await loadMergeRequestDetail(clientFor(fake), { project: PROJECT_PATH, iid: 510 });
     const after = Date.now();
 
-    // §7.2: the merge request first, then commits, approvals and the pipeline's jobs (in the pipeline's own project 99).
+    // §7.2: the merge request first, then commits, approvals, notes (ADR 0016) and the pipeline's jobs (in the pipeline's own project 99).
     const requests = describeRequests(fake);
     assert.equal(requests[0], 'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510?render_html=true&with_merge_status_recheck=true');
     assert.deepEqual(
@@ -909,10 +917,12 @@ test('AC-6: loadMergeRequestDetail sends exactly the requests of the spec and re
       [
         'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510/approvals',
         'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510/commits?page=1&per_page=20',
+        'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510/notes?order_by=created_at&page=1&per_page=100&sort=desc',
         'GET /api/v4/projects/99/pipelines/5001/jobs?page=1&per_page=100',
       ].sort(),
     );
     assert.ok(fake.requests.every((r) => r.method === 'GET'));
+    assert.deepEqual(loaded.notes?.map((n) => n.id), [900, 902], 'the comments, oldest first, without the system note');
 
     assert.equal(loaded.mr.iid, 510);
     assert.equal(loaded.projectPath, PROJECT_PATH);
@@ -1262,14 +1272,14 @@ test('AC-7: while refreshing the content stays, Refresh reads "Refreshing…" an
   assert.ok(!allHtml(await render({ refreshing: false })).includes('aria-busy="true"'));
 });
 
-test('AC-7: main holds Merge status, CI, Description, Commits and Comments in that order; aside holds Reviewers, Assignees, Labels and Milestone', async () => {
+test('AC-7: main holds Description, CI, Merge status, Commits and Comments in that order, as GitLab\'s page; aside holds Assignees, Reviewers, Labels and Milestone', async () => {
   const s = await render();
   const headings = (html: string): string[] => [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => textOf(m[1]));
   assert.deepEqual(
     headings(s.main).map((h) => h.replace(/ \(.*\)$/, '')),
-    ['Merge status', 'CI', 'Description', 'Commits', 'Comments'],
+    ['Description', 'CI', 'Merge status', 'Commits', 'Comments'],
   );
-  assert.deepEqual(headings(s.aside), ['Reviewers', 'Assignees', 'Labels', 'Milestone']);
+  assert.deepEqual(headings(s.aside), ['Assignees', 'Reviewers', 'Labels', 'Milestone']);
 });
 
 test('AC-7: mergeStatusLine gives the text and tone of §9.5 for every key', async () => {
@@ -1617,14 +1627,10 @@ test('AC-7: the description is the sanitized description_html, else the escaped 
   }
 });
 
-test('AC-7: the description has a Show More button that controls the description (aria-expanded, aria-controls), and none without a description', async () => {
+test('AC-7: the description is shown in full, with no Show More or Show Less button, with a description or without', async () => {
   const section = sectionOf((await render()).main, 'Description');
-  const toggle = controlWithText(section, 'Show More');
-  assert.equal(toggle.tag, 'button');
-  assert.equal(toggle.attrs['aria-expanded'], 'false');
-  const target = toggle.attrs['aria-controls'];
-  assert.ok(target, 'aria-controls');
-  assert.ok(tagsOf(section).some((t) => attrValue(t, 'id') === target), 'aria-controls names an element of the description');
+  assert.equal(controlsOf(section).filter((c) => c.tag === 'button').length, 0, 'no button (the user asked for the whole description, as on GitLab)');
+  assert.ok(!/Show More|Show Less|aria-expanded/.test(section));
   const none = sectionOf((await render({ detail: detail({}, { description: null, description_html: null }) })).main, 'Description');
   assert.equal(controlsOf(none).length, 0, 'no button without a description');
 });
@@ -1905,7 +1911,7 @@ test('AC-7: the page has one h1 and one h2 per section, even when the descriptio
   const page = allHtml(s);
   assert.equal(tagsOf(page).filter((t) => t.name === 'h1').length, 1, 'one <h1> (§9.7)');
   const headings = [...page.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => textOf(m[1]).replace(/ \(.*\)$/, ''));
-  assert.deepEqual(headings, ['Merge status', 'CI', 'Description', 'Commits', 'Comments', 'Reviewers', 'Assignees', 'Labels', 'Milestone'], 'an <h2> per section and no other');
+  assert.deepEqual(headings, ['Description', 'CI', 'Merge status', 'Commits', 'Comments', 'Assignees', 'Reviewers', 'Labels', 'Milestone'], 'an <h2> per section and no other');
   const text = textOf(sectionOf(s.main, 'Description'));
   for (const needle of ['Top heading', 'Second heading', 'Third', 'Sixth']) assert.ok(text.includes(needle), `${needle} still shows`);
 });
@@ -1975,11 +1981,11 @@ test('AC-8: the style sheet takes its colours from --vscode-* variables, loads n
   assert.match(style, /@media\s*\(min-width:\s*720px\)[^@]*260px/, 'two columns from 720 px, the sidebar 260 px wide (§9.3)');
 });
 
-test('AC-8: the page script posts only ready, refresh, openJobLog, updateToken and the three actions of ADR 0015, builds selectors with CSS.escape and sends nothing out', async () => {
+test('AC-8: the page script posts only ready, refresh, openJobLog, updateToken, the three actions of ADR 0015 and comment (ADR 0016), builds selectors with CSS.escape and sends nothing out', async () => {
   const { renderShell } = await loadMrPage();
   const script = /<script\b[^>]*>([\s\S]*?)<\/script>/i.exec(renderShell('n0nce'))?.[1] ?? '';
   assert.ok(script.length > 0, 'an inline script');
-  const types = ['ready', 'refresh', 'openJobLog', 'updateToken', 'approve', 'unapprove', 'merge'];
+  const types = ['ready', 'refresh', 'openJobLog', 'updateToken', 'approve', 'unapprove', 'merge', 'comment'];
   for (const type of types) assert.ok(script.includes(type), `the script knows the "${type}" message`);
   const literalTypes = [...script.matchAll(/\btype\s*:\s*['"]([A-Za-z]+)['"]/g)].map((m) => m[1]);
   for (const type of literalTypes) assert.ok(types.includes(type), `unexpected message type "${type}"`);
@@ -3202,10 +3208,10 @@ test('AC-12: the token appears nowhere in the page, the posted sections, the loa
 // AC-13: the manifest (S4)
 // ---------------------------------------------------------------------------------------------
 
-test('AC-13: the package description is the string of §9.6, with approve and merge since ADR 0015', () => {
+test('AC-13: the package description is the string of §9.6, with approve, merge (ADR 0015) and comments (ADR 0016)', () => {
   assert.equal(
     readManifest().description,
-    'One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve and merge, and failure notifications',
+    'One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve, merge and comments, and failure notifications',
   );
 });
 

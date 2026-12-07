@@ -7,8 +7,8 @@
 //   keeps it on the account's own origin. Only a link inside the sanitized description keeps `safeHref` alone.
 
 import sanitizeHtml from 'sanitize-html';
-import { GitLabError, errorMessage, type GlCommit, type GlJob, type GlMergeRequestDetail, type GlPipelineDetail, type GlUser } from './gitlab.ts';
-import { displayState, isCommitSha, mergeSettings, mergeStatusKey, type MergeRequestDetail } from './mergeRequest.ts';
+import { GitLabError, NOTE_BODY_LIMIT, errorMessage, type GlCommit, type GlJob, type GlMergeRequestDetail, type GlNote, type GlPipelineDetail, type GlUser } from './gitlab.ts';
+import { NOTES_SHOWN, displayState, isCommitSha, mergeSettings, mergeStatusKey, type MergeRequestDetail } from './mergeRequest.ts';
 import { aggregateStatus, isActive, statusText } from './pipelineStatus.ts';
 import { formatDuration, timeAgo } from './util.ts';
 
@@ -58,6 +58,18 @@ export interface OverviewState {
   canWrite?: boolean;
   /** The action that is running: its button reads "Approving…", "Revoking…" or "Merging…", and every action button is disabled. */
   acting?: MergeRequestAction;
+  /** A comment is being posted: the box is read-only and its button reads "Commenting…". */
+  commenting?: boolean;
+  /**
+   * How many comments this tab has posted. The comment box carries it as `data-posted`; when the page sees it go up it
+   * empties the box. Being in the HTML, it also reaches a page that was hidden (and rebuilt) while the comment was posted.
+   */
+  commentsPosted?: number;
+}
+
+/** The page shows the comment box: the account can write and the merge request is loaded. A failed refresh keeps it, with what was typed. */
+export function canComment(state: Pick<OverviewState, 'canWrite' | 'detail' | 'error'>): boolean {
+  return state.canWrite === true && state.detail !== undefined && state.error?.kind !== 'removed';
 }
 
 /** A write the overview offers. Each needs a click; a merge always asks first, approve and revoke as `confirmActions` says. */
@@ -103,23 +115,26 @@ export type AcceptedMessage =
   | { type: 'refresh' }
   | { type: 'openJobLog'; jobId: number }
   | { type: 'updateToken' }
-  | { type: MergeRequestAction };
+  | { type: MergeRequestAction }
+  | { type: 'comment'; body: string };
 
 /**
  * The gate for everything the page posts (§7.6). Pure, so the rules are tested without a webview:
- * - The message is an object whose `type` is exactly one of the seven; anything else is ignored.
+ * - The message is an object whose `type` is exactly one of the eight; anything else is ignored.
  * - `removed` (the account is gone): only `ready` is accepted, so a re-shown tab still gets the removed-account panel.
  * - `openJobLog` needs a safe-integer `jobId` that is in `state.jobIds`, the ids of the jobs on the page.
  * - `updateToken` needs the error on the page to be `auth`.
  * - `approve`, `unapprove` and `merge` need to be in `state.actions`, the buttons the page shows now (`availableActions`).
+ * - `comment` needs `state.canComment` (the box is on the page and no comment is being posted) and a `body` string that is
+ *   not blank and at most GitLab's limit. The body is the user's own text and goes to GitLab as it is.
  * What comes back is a new object holding only the validated fields: nothing the page adds (a URL, a command) survives.
  */
 export function acceptMessage(
   msg: unknown,
-  state: { jobIds: ReadonlySet<number>; errorKind?: LoadErrorKind; removed: boolean; actions?: ReadonlySet<MergeRequestAction> },
+  state: { jobIds: ReadonlySet<number>; errorKind?: LoadErrorKind; removed: boolean; actions?: ReadonlySet<MergeRequestAction>; canComment?: boolean },
 ): AcceptedMessage | undefined {
   if (typeof msg !== 'object' || msg === null) return undefined;
-  const { type, jobId } = msg as { type?: unknown; jobId?: unknown };
+  const { type, jobId, body } = msg as { type?: unknown; jobId?: unknown; body?: unknown };
   if (type === 'ready') return { type: 'ready' };
   if (state.removed) return undefined;
   switch (type) {
@@ -133,6 +148,8 @@ export function acceptMessage(
     case 'unapprove':
     case 'merge':
       return state.actions?.has(type) === true ? { type } : undefined;
+    case 'comment':
+      return state.canComment === true && typeof body === 'string' && body.trim() !== '' && body.length <= NOTE_BODY_LIMIT ? { type: 'comment', body } : undefined;
     default:
       return undefined;
   }
@@ -597,33 +614,45 @@ pre.plain { margin: 0; padding: 8px; font-family: var(--vscode-editor-font-famil
 .description table { border-collapse: collapse; }
 .description th, .description td { padding: 4px 8px; text-align: left; vertical-align: top; border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, currentColor)); }
 .scroll { max-width: 100%; overflow-x: auto; }
-.clamped {
-  max-height: 320px;
-  overflow: hidden;
-  /* A mask uses only the alpha of its colour, so this is not a theme colour. */
-  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 3em), transparent);
-  mask-image: linear-gradient(to bottom, black calc(100% - 3em), transparent);
+.notes { margin: 0; padding: 0; list-style: none; }
+.notes > li { padding: 8px 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, transparent)); }
+.notes > li:first-child { border-top: 0; padding-top: 0; }
+.note-body { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-box {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6em;
+  padding: 6px 8px;
+  resize: vertical;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent));
 }
-[data-clamp-toggle] { margin-top: 8px; }
+.comment-box::placeholder { color: var(--vscode-input-placeholderForeground); }
+.comment-box[readonly] { opacity: 0.7; }
+.comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 `;
 
 // The page script. It is small on purpose; its behaviour is checked in a browser by hand (spec §13) apart from the strings the unit tests read.
-// - It sends only {type:'ready'|'refresh'|'updateToken'} and {type:'openJobLog', jobId}. No message carries a URL or a command.
+// - It sends only {type:'ready'|'refresh'|'updateToken'|'approve'|'unapprove'|'merge'}, {type:'openJobLog', jobId} and
+//   {type:'comment', body}, where body is what the user typed in the comment box. No message carries a URL or a command.
 // - Sections arrive as strings and are parsed in an inert template, so nothing in them runs or loads while they are compared.
 //   Header and banner are replaced as a whole. Main and aside are kept section by section: a section whose HTML did not change
 //   is left alone (so a text selection in it, and the focus on it, survive), and a section that did change is swapped for the new one.
 // - Focus, scroll and the open stages survive every swap. A focused control is found again by a stable key (data-job, data-action,
-//   a stage summary, the Show More button, a link by its href inside its section). When it is gone, its section heading gets
+//   a stage summary, the comment box, a link by its href inside its section). When it is gone, its section heading gets
 //   focus; when that is gone too, the Refresh button in the header, else the h1.
-// - The page keeps {scrollY, stages, expanded} with vscode.setState and restores them after the first update, so a tab that was
-//   hidden and shown again (the page is rebuilt then) comes back where it was.
+// - The page keeps {scrollY, stages, draft, postedSeen} with vscode.setState and restores them after the first update, so a tab
+//   that was hidden and shown again (the page is rebuilt then) comes back where it was, with the comment being written.
+// - The comment box's text lives here (draft), never in the HTML: after every update it is put back into the box. When the box's
+//   data-posted goes above postedSeen, a comment was posted, so the draft is emptied. The Comment button is disabled while the
+//   draft is blank, and while the HTML marks it busy. Ctrl+Enter or Cmd+Enter in the box posts.
 // - Title and announcement are set as text, never as HTML. Selectors built from data-* values go through CSS.escape.
 // - aria-busy goes on main from a marker in the update (the wrapper of the sections carries aria-busy), and the Refresh button of the
 //   error panel shows "Refreshing..." from the same marker, so the panel's HTML does not depend on a running retry. The Refresh icon
 //   in the header is not touched here: it comes from the state (aria-label, title, aria-disabled and the is-busy marker the CSS spins).
-// - The description is clamped here (§9.3): when it is taller than about 320 px, the box is cut and the Show More button
-//   (in the HTML, hidden) appears. Expanded or not is kept across updates. Content that gets focus while it is cut off
-//   expands the box, so a focused link is never out of sight.
 const SCRIPT = `
 (function () {
   'use strict';
@@ -637,12 +666,13 @@ const SCRIPT = `
     aside: document.getElementById('mr-aside')
   };
   var announceEl = document.getElementById('mr-announce');
-  var CLAMP_PX = 320;
   var MAX_STAGES = 200;
+  var COMMENT_MAX = ${NOTE_BODY_LIMIT};
   var last = {};
   var applied = { main: new Map(), aside: new Map() };
   var stages = new Map();
-  var expanded = false;
+  var draft = '';
+  var postedSeen = 0;
   var savedScroll = 0;
   var viewRestored = false;
   var firstUpdate = true;
@@ -654,7 +684,8 @@ const SCRIPT = `
     var state = vscode.getState();
     if (typeof state !== 'object' || state === null) return;
     if (typeof state.scrollY === 'number' && state.scrollY > 0 && 10000000 > state.scrollY) savedScroll = state.scrollY;
-    if (state.expanded === true) expanded = true;
+    if (typeof state.draft === 'string') draft = state.draft.slice(0, COMMENT_MAX);
+    if (typeof state.postedSeen === 'number' && Number.isSafeInteger(state.postedSeen) && state.postedSeen > 0) postedSeen = state.postedSeen;
     if (Array.isArray(state.stages)) {
       state.stages.slice(0, MAX_STAGES).forEach(function (pair) {
         if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'boolean') stages.set(pair[0], pair[1]);
@@ -666,8 +697,14 @@ const SCRIPT = `
     vscode.setState({
       scrollY: viewRestored ? Math.round(window.scrollY) : savedScroll,
       stages: Array.from(stages).slice(-MAX_STAGES),
-      expanded: expanded
+      draft: draft,
+      postedSeen: postedSeen
     });
+  }
+
+  function persistSoon() {
+    clearTimeout(saving);
+    saving = setTimeout(persist, 200);
   }
 
   function sel(attr, value) {
@@ -679,7 +716,7 @@ const SCRIPT = `
     var s = null;
     if (el.hasAttribute('data-job')) s = sel('data-job', el.getAttribute('data-job'));
     else if (el.hasAttribute('data-action')) s = sel('data-action', el.getAttribute('data-action'));
-    else if (el.hasAttribute('data-clamp-toggle')) s = '[data-clamp-toggle]';
+    else if (el.hasAttribute('data-comment')) s = 'textarea[data-comment]';
     else if (el.tagName === 'SUMMARY' && el.parentElement && el.parentElement.hasAttribute('data-stage')) s = 'details' + sel('data-stage', el.parentElement.getAttribute('data-stage')) + ' > summary';
     else if (el.tagName === 'A' && el.hasAttribute('href')) s = 'a' + sel('href', el.getAttribute('href'));
     else if (el.classList.contains('scroll')) s = '.scroll';
@@ -725,23 +762,32 @@ const SCRIPT = `
     });
   }
 
-  // Cuts the description at CLAMP_PX when it is taller, and shows the button that undoes it.
-  function clampParts() {
-    var box = document.getElementById('mr-description');
-    var button = document.querySelector('[data-clamp-toggle]');
+  // The comment box and its button, when the page has them.
+  function commentParts() {
+    var box = document.querySelector('textarea[data-comment]');
+    var button = document.querySelector('button[data-action="comment"]');
     return box && button ? { box: box, button: button } : null;
   }
 
-  function applyClamp() {
-    var cp = clampParts();
+  // Puts the draft back into a (possibly new) box, empties it once a comment was posted, and sets the button's state.
+  function syncComment() {
+    var cp = commentParts();
     if (!cp) return;
-    cp.box.classList.remove('clamped');
-    var tall = cp.box.scrollHeight > CLAMP_PX + 24; // not for a description that is only a few pixels over
-    cp.button.hidden = !tall;
-    if (!tall) return;
-    cp.box.classList.toggle('clamped', !expanded);
-    cp.button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    cp.button.textContent = expanded ? 'Show Less' : 'Show More';
+    var posted = Number(cp.box.getAttribute('data-posted'));
+    if (Number.isSafeInteger(posted) && posted > postedSeen) {
+      postedSeen = posted;
+      draft = '';
+      persist();
+    }
+    if (cp.box.value !== draft) cp.box.value = draft;
+    if (cp.button.hasAttribute('data-busy') || draft.trim() === '') cp.button.setAttribute('aria-disabled', 'true');
+    else cp.button.removeAttribute('aria-disabled');
+  }
+
+  function sendComment() {
+    var cp = commentParts();
+    if (!cp || cp.button.hasAttribute('data-busy') || draft.trim() === '') return;
+    vscode.postMessage({ type: 'comment', body: draft });
   }
 
   // main is busy while the marker is in it. The panel's Refresh button follows the same marker.
@@ -781,7 +827,6 @@ const SCRIPT = `
     container.replaceChildren(fresh);
     container.hidden = html.trim() === '';
     applyStages(container);
-    if (name === 'main') applyClamp();
     window.scrollTo(x, y);
     if (saved) restoreFocus(container, saved, name === 'header' ? 'h1' : 'h2');
   }
@@ -839,7 +884,6 @@ const SCRIPT = `
     });
     container.hidden = false;
     changed.forEach(function (change) { applyStages(change.node); });
-    if (name === 'main' && changed.some(function (change) { return change.key === 'description'; })) applyClamp();
     if (changed.length > 0 || lost) window.scrollTo(x, y);
     changed.forEach(function (change) {
       if (change.saved) restoreFocus(change.node, change.saved, 'h2');
@@ -869,6 +913,7 @@ const SCRIPT = `
       var html = sections[name];
       if (typeof html === 'string') swap(name, html);
     });
+    syncComment();
     var note = msg.announce;
     if (typeof note === 'string') announceEl.textContent = note;
     var h1 = parts.header.querySelector('h1[data-loaded]');
@@ -898,10 +943,8 @@ const SCRIPT = `
       vscode.postMessage({ type: 'unapprove' });
     } else if (action === 'merge') {
       vscode.postMessage({ type: 'merge' });
-    } else if (button.hasAttribute('data-clamp-toggle')) {
-      expanded = !expanded;
-      applyClamp();
-      persist();
+    } else if (action === 'comment') {
+      sendComment();
     } else if (button.hasAttribute('data-job')) {
       var id = button.getAttribute('data-job');
       if (/^[0-9]{1,15}$/.test(id)) vscode.postMessage({ type: 'openJobLog', jobId: Number(id) });
@@ -916,33 +959,21 @@ const SCRIPT = `
     persist();
   }, true);
 
-  window.addEventListener('scroll', function () {
-    clearTimeout(saving);
-    saving = setTimeout(persist, 200);
-  }, { passive: true });
+  window.addEventListener('scroll', persistSoon, { passive: true });
 
-  document.addEventListener('focusin', function (event) {
-    var cp = clampParts();
+  document.addEventListener('input', function (event) {
     var target = event.target;
-    if (!cp || expanded || !cp.box.classList.contains('clamped') || !(target instanceof Element) || !cp.box.contains(target)) return;
-    // Only focus that lands in the part that is cut off expands the box; the visible part keeps its clamp.
-    // The browser may already have scrolled the cut box to show the target, so its scroll offset is added back.
-    var bottom = target.getBoundingClientRect().bottom - cp.box.getBoundingClientRect().top + cp.box.scrollTop;
-    if (bottom > CLAMP_PX) {
-      expanded = true;
-      applyClamp();
-      cp.box.scrollTop = 0;
-      persist();
-    }
+    if (!(target instanceof Element) || !target.matches('textarea[data-comment]')) return;
+    draft = target.value.slice(0, COMMENT_MAX);
+    syncComment();
+    persistSoon();
   });
 
-  var resizing = 0;
-  window.addEventListener('resize', function () {
-    if (resizing) return;
-    resizing = requestAnimationFrame(function () {
-      resizing = 0;
-      applyClamp();
-    });
+  document.addEventListener('keydown', function (event) {
+    var target = event.target;
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || !(target instanceof Element) || !target.matches('textarea[data-comment]')) return;
+    event.preventDefault();
+    sendComment();
   });
 
   readState();
@@ -1383,9 +1414,6 @@ function fitDescription(sanitized: string): string {
 /** A text description: the markdown source, as it is. Wraps long lines instead of scrolling, because it is prose. */
 const plainDescription = (text: string): string => `<pre class="plain">${escapeHtml(text)}</pre>`;
 
-/** The id the Show More button points at. There is one description on the page. */
-const DESCRIPTION_ID = 'mr-description';
-
 function descriptionSection(state: OverviewState, mr: GlMergeRequestDetail): string {
   const html = typeof mr.description_html === 'string' ? mr.description_html : '';
   const text = typeof mr.description === 'string' ? mr.description : '';
@@ -1406,13 +1434,8 @@ function descriptionSection(state: OverviewState, mr: GlMergeRequestDetail): str
   }
   if (inner === '' && notice === '') return section('description', 'Description', '<p class="muted">No description</p>');
 
-  // Taller than about 320 px is clamped by the page script, which shows the button; without the script the text is all there.
-  const clamped =
-    inner === ''
-      ? ''
-      : `<div id="${DESCRIPTION_ID}" class="description" data-clamp>${inner}</div>` +
-        `<button type="button" class="btn" data-clamp-toggle aria-expanded="false" aria-controls="${DESCRIPTION_ID}" hidden>Show More</button>`;
-  return section('description', 'Description', notice + clamped);
+  // Shown in full, as GitLab's own page does.
+  return section('description', 'Description', notice + (inner === '' ? '' : `<div class="description">${inner}</div>`));
 }
 
 function tooLongLine(state: OverviewState, mr: GlMergeRequestDetail): string {
@@ -1464,12 +1487,70 @@ function commitsSection(state: OverviewState, detail: MergeRequestDetail): strin
   return section('commits', `Commits (${count})`, rows === '' ? '<p class="muted">No commits</p>' : `<ul class="commits">${rows}</ul>`);
 }
 
-function commentsSection(state: OverviewState, mr: GlMergeRequestDetail): string {
+/** The count and a link to the comments in GitLab: all there is when the comments were not loaded, or could not be. */
+function commentsCountLine(state: OverviewState, mr: GlMergeRequestDetail): string {
   const notes = mr.user_notes_count;
   const link = (text: string): string => linkOrText(mergeRequestLink(state, mr, { hash: '#notes' }), text);
-  if (typeof notes !== 'number') return section('comments', 'Comments', `<p>${link('View comments in GitLab')}</p>`);
-  if (notes === 0) return section('comments', 'Comments', `<p>No comments · ${link('Comment in GitLab')}</p>`);
-  return section('comments', 'Comments', `<p>${plural(notes, 'comment', 'comments')} · ${link('View comments in GitLab')}</p>`);
+  if (typeof notes !== 'number') return `<p>${link('View comments in GitLab')}</p>`;
+  if (notes === 0) return `<p>No comments · ${link('Comment in GitLab')}</p>`;
+  return `<p>${plural(notes, 'comment', 'comments')} · ${link('View comments in GitLab')}</p>`;
+}
+
+/** A comment's text is shown as it was typed (markdown is not rendered), cut here; the rest is in GitLab. */
+const NOTE_SHOWN_CHARS = 20_000;
+
+/** The file a comment on the diff is about, when GitLab says. */
+function notePath(note: GlNote): string | undefined {
+  const position = note.position;
+  if (typeof position !== 'object' || position === null) return undefined;
+  const path = typeof position.new_path === 'string' && position.new_path !== '' ? position.new_path : position.old_path;
+  return typeof path === 'string' && path !== '' ? path : undefined;
+}
+
+/** One comment: `@author · <time, linked to the comment in GitLab>`, a pill for an internal one, the file for a diff comment, then the text. */
+function noteRow(state: OverviewState, mr: GlMergeRequestDetail, note: GlNote): string {
+  const author = note.author;
+  const who =
+    typeof author === 'object' && author !== null && typeof author.username === 'string'
+      ? `<span title="${esc(author.name)}">@${esc(author.username)}</span>`
+      : '<span>Someone</span>';
+  const href = Number.isSafeInteger(note.id) ? mergeRequestLink(state, mr, { hash: `#note_${note.id}` }) : undefined;
+  const when = linkOrText(href, esc(timeAgo(note.created_at, state.now)) || 'comment');
+  const internal = note.internal === true || note.confidential === true ? ' <span class="pill">internal</span>' : '';
+  const path = notePath(note);
+  const on = path === undefined ? '' : ` · on <code>${esc(path)}</code>`;
+  const cut = note.body.length > NOTE_SHOWN_CHARS;
+  const body = esc(note.body.slice(0, NOTE_SHOWN_CHARS)) + (cut ? '…' : '');
+  const rest = cut ? `<p>${linkOrText(href, 'See the whole comment in GitLab')}</p>` : '';
+  return `<li><div class="muted">${who} · ${when}${on}${internal}</div><div class="note-body">${body}</div>${rest}</li>`;
+}
+
+/** The comments, oldest of the most recent first, like GitLab's Activity with "Show comments only". */
+function commentsSection(state: OverviewState, detail: MergeRequestDetail): string {
+  const { mr, notes } = detail;
+  const count = typeof mr.user_notes_count === 'number' ? ` (${mr.user_notes_count})` : '';
+  if (detail.notesError !== undefined) return section('comments', `Comments${count}`, partError('comments', detail.notesError) + commentsCountLine(state, mr));
+  if (notes === undefined) return section('comments', 'Comments', commentsCountLine(state, mr));
+  if (notes.length === 0) return section('comments', `Comments${count}`, '<p class="muted">No comments</p>');
+  const more = detail.moreNotes
+    ? `<p>${linkOrText(mergeRequestLink(state, mr, { hash: '#notes' }), `Showing the ${NOTES_SHOWN} most recent comments — see all in GitLab`)}</p>`
+    : '';
+  return section('comments', `Comments${count}`, `${more}<ol class="notes">${notes.map((note) => noteRow(state, mr, note)).join('')}</ol>`);
+}
+
+/**
+ * The box to add a comment, its own section so that new comments never rebuild it. It holds no text: the page script
+ * keeps what was typed and puts it back after each update. `data-posted` tells the script when to empty it.
+ */
+function commentBoxSection(state: OverviewState): string {
+  const busy = state.commenting === true;
+  const posted = state.commentsPosted ?? 0;
+  const box =
+    `<textarea class="comment-box" data-comment data-posted="${posted}" aria-label="Comment" placeholder="Write a comment" rows="4" maxlength="${NOTE_BODY_LIMIT}"` +
+    `${busy ? ' readonly' : ''}></textarea>`;
+  const button = `<button type="button" class="btn btn-primary" data-action="comment"${busy ? ' data-busy aria-disabled="true"' : ''}>${busy ? 'Commenting…' : 'Comment'}</button>`;
+  const hint = '<span class="muted">Markdown and quick actions work as in GitLab. Ctrl+Enter or Cmd+Enter posts.</span>';
+  return `<section data-section="comment-box"><h2 tabindex="-1" class="visually-hidden">Add a comment</h2>${box}<div class="comment-actions">${button}${hint}</div></section>`;
 }
 
 // Sidebar ------------------------------------------------------------------------------------------------
@@ -1502,9 +1583,10 @@ function milestone(state: OverviewState, mr: GlMergeRequestDetail): string {
 function asideOf(state: OverviewState, detail: MergeRequestDetail): string {
   const { mr } = detail;
   const approvedIds = detail.approvedBy === undefined ? undefined : new Set(detail.approvedBy.map((user) => user.id));
+  // GitLab's order: assignees first.
   return (
-    section('reviewers', 'Reviewers', people(mr.reviewers, approvedIds)) +
     section('assignees', 'Assignees', people(mr.assignees)) +
+    section('reviewers', 'Reviewers', people(mr.reviewers, approvedIds)) +
     section('labels', 'Labels', labels(mr.labels)) +
     section('milestone', 'Milestone', milestone(state, mr))
   );
@@ -1519,11 +1601,17 @@ function asideOf(state: OverviewState, detail: MergeRequestDetail): string {
  */
 const stack = (busy: boolean, sections: string): string => `<div class="stack"${busy ? ' aria-busy="true"' : ''}>${sections}</div>`;
 
+/** GitLab's order: the description, the pipeline, then what blocks or allows the merge, and the activity at the bottom with the box to comment. */
 function mainOf(state: OverviewState, detail: MergeRequestDetail): string {
   const { mr } = detail;
   return stack(
     state.refreshing,
-    statusSection(state, detail) + ciSection(state, detail) + descriptionSection(state, mr) + commitsSection(state, detail) + commentsSection(state, mr),
+    descriptionSection(state, mr) +
+      ciSection(state, detail) +
+      statusSection(state, detail) +
+      commitsSection(state, detail) +
+      commentsSection(state, detail) +
+      (canComment(state) ? commentBoxSection(state) : ''),
   );
 }
 
