@@ -2978,3 +2978,16 @@ test('acceptMessage: comment passes only while the box is on the page, with a bo
     assert.equal(acceptMessage({ type: 'comment', body: 'LGTM' }, closed), undefined);
   }
 });
+
+test('renderShell: a line above every section of main after the description (CI, Merge status, Commits, Comments), none above the comment box or in the sidebar', () => {
+  const { style } = shellParts('n0nce');
+  const lined = /\.stack > section \+ section:not\(\[data-section="comment-box"\]\)\s*\{([^}]*)\}/.exec(style)?.[1] ?? '';
+  assert.match(lined, /border-top:\s*1px solid var\(--vscode-panel-border, var\(--vscode-widget-border, currentColor\)\)/, 'a 1 px line in the theme\'s panel border colour');
+  assert.match(lined, /padding-top:\s*16px/, 'space between the line and the heading');
+  assert.match(style, /\.stack > section\[data-section="comment-box"\]\s*\{\s*margin-top:\s*12px;\s*\}/, 'the box sits close under Comments');
+  assert.ok(!/aside[^{]*\{[^}]*border-top/.test(style), 'the sidebar has no lines');
+  // The rule needs the description first and the four sections as siblings after it, in one wrapper.
+  const main = renderSections(loaded({ canWrite: true })).main;
+  assert.deepEqual([...main.matchAll(/<section data-section="([^"]+)"/g)].map((m) => m[1]), ['description', 'ci', 'status', 'commits', 'comments', 'comment-box']);
+  assert.match(main, /^<div class="stack">(?:<section\b[\s\S]*?<\/section>)+<\/div>$/, 'every section a direct child of .stack');
+});
