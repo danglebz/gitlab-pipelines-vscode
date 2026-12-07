@@ -2,6 +2,19 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.3.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.2.0...v2.3.0) (2026-12-07)
+
+
+### Added
+
+* **mr:** comments in the overview, laid out like GitLab's page ([40aac5e](https://github.com/danglebz/gitlab-pipelines-vscode/commit/40aac5e72f015cd17b446a0de8102685eeb3d68a))
+
+
+### Fixed
+
+* **mr:** reload the Merge Requests view after an approve or merge ([fc0f379](https://github.com/danglebz/gitlab-pipelines-vscode/commit/fc0f379118736d0348db4f3d303ee96d698ba112))
+* say that an api token can also approve and merge ([9a333fe](https://github.com/danglebz/gitlab-pipelines-vscode/commit/9a333fea532ecd9ba11b01c92f761cfe10f23463))
+
 ## [2.2.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.1.0...v2.2.0) (2026-12-06)
 
 
