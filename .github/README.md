@@ -32,8 +32,8 @@ If you work with more than one GitLab instance, say your company's, a client's a
 
 - **Pipelines across every account.** Browse account → project → pipeline → stage → job. Projects are sorted by their latest pipeline and refresh on their own.
 - **Job logs as editor tabs.** Logs are cleaned up so you can search them, GitLab sections fold and show up in Outline, and a running job's log follows the tail.
-- **Merge requests.** Review requested, Assigned to me and Created by me, for every account, plus an overview tab with the merge status, CI, commits, reviewers and approvals.
-- **Retry, cancel and run manual jobs.** Only with an `api` token, and only after you confirm, unless you turn confirmation off.
+- **Merge requests.** Review requested, Assigned to me and Created by me, for every account, plus an overview tab with the merge status, CI, commits, reviewers and approvals, where you can approve and merge.
+- **Retry, cancel and run manual jobs, approve and merge.** Only with an `api` token, and only after you confirm, unless you turn confirmation off. Merge always asks.
 - **Notifications and a status bar summary.** You're told when your pipelines fail, and `CI ⟳2 ✖1` shows the state at a glance.
 - **Secure by design.** Tokens live in the operating system's credential store and are sent only to their own instance. No telemetry.
 
@@ -59,7 +59,7 @@ To build it from source instead, see [Development](#development).
 
 1. Open the **GitLab Pipelines** view in the Activity Bar and click **Add Account**.
 2. Enter your instance URL, for example `https://gitlab.example.com`.
-3. Let the extension open GitLab's token page with the name and scope filled in, or paste a token you have. `read_api` is enough to watch; `api` also lets you retry, cancel and run jobs.
+3. Let the extension open GitLab's token page with the name and scope filled in, or paste a token you have. `read_api` is enough to watch; `api` also lets you retry, cancel and run jobs, and approve and merge merge requests.
 
 Your projects appear in the Pipelines view and your merge requests in the Merge Requests view. Add as many instances and accounts as you need.
 
