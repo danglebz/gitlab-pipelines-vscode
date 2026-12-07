@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GitLabError, type GlCommit, type GlJob, type GlMergeRequestDetail, type GlPipelineDetail, type GlUser } from '../src/gitlab.ts';
+import { GitLabError, NOTE_BODY_LIMIT, type GlCommit, type GlJob, type GlMergeRequestDetail, type GlNote, type GlPipelineDetail, type GlUser } from '../src/gitlab.ts';
 import type { MergeRequestDetail } from '../src/mergeRequest.ts';
 import { aggregateStatus, isActive, isTerminal, sourceLabel, statusText } from '../src/pipelineStatus.ts';
 import sanitizeHtml from 'sanitize-html';
@@ -12,6 +12,7 @@ import {
   acceptMessage,
   accountHref,
   availableActions,
+  canComment,
   escapeHtml,
   loadErrorFrom,
   mergeStatusLine,
@@ -359,12 +360,12 @@ test('renderShell: the CSS uses only --vscode-* colours and has no URL', () => {
   assert.match(style, /260px/, 'the sidebar is 260 px wide');
 });
 
-test('renderShell: the script speaks only ready, refresh, openJobLog, updateToken, approve, unapprove and merge, and builds selectors with CSS.escape', () => {
+test('renderShell: the script speaks only ready, refresh, openJobLog, updateToken, approve, unapprove, merge and comment, and builds selectors with CSS.escape', () => {
   const { script } = shellParts('n0nce');
   assert.ok(script.length > 0);
-  for (const type of ['ready', 'refresh', 'openJobLog', 'updateToken', 'approve', 'unapprove', 'merge']) assert.ok(script.includes(`'${type}'`), type);
+  for (const type of ['ready', 'refresh', 'openJobLog', 'updateToken', 'approve', 'unapprove', 'merge', 'comment']) assert.ok(script.includes(`'${type}'`), type);
   const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken']);
+  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'comment', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken']);
   assert.equal((script.match(/postMessage\(/g) ?? []).length, sent.length, 'every message has a literal type: none is copied from the page');
   assert.ok(script.includes("'update'"), 'it listens for update');
   assert.ok(script.includes('CSS.escape'));
@@ -391,24 +392,24 @@ test('renderShell (F9): a heading focused by script draws no outline box', () =>
 
 test('script (F2, F3): a focused control is found again by a stable key, and a section is swapped only when its own HTML changed', () => {
   const { script } = shellParts('n0nce');
-  // Keys: data-job, data-action (buttons and the Open in GitLab link), the stage summary, the Show More button, and a link by its href in its section.
-  for (const needle of ["'data-job'", "'data-action'", "'data-clamp-toggle'", 'data-stage', "sel('href'"]) assert.ok(script.includes(needle), needle);
+  // Keys: data-job, data-action (buttons and the Open in GitLab link), the stage summary, the comment box, and a link by its href in its section.
+  for (const needle of ["'data-job'", "'data-action'", "'data-comment'", 'data-stage', "sel('href'"]) assert.ok(script.includes(needle), needle);
   // Per section: the sections of main and aside are kept when their HTML is unchanged (outerHTML of the new node against the last one swapped in).
   for (const needle of ['data-section', 'outerHTML', 'replaceChild']) assert.ok(script.includes(needle), needle);
   // The nodes come from an inert <template>, so nothing in them runs or loads while they are compared.
   assert.ok(script.includes("createElement('template')"));
 });
 
-test('script (F5): scroll, open stages and Show More are saved with vscode.setState and restored from getState', () => {
+test('script (F5): scroll, open stages and the comment being written are saved with vscode.setState and restored from getState', () => {
   const { script } = shellParts('n0nce');
   assert.ok(script.includes('vscode.getState()'), 'reads the saved state once');
   assert.ok(script.includes('vscode.setState('), 'saves it');
-  for (const key of ['scrollY', 'stages', 'expanded']) assert.ok(script.includes(key), key);
+  for (const key of ['scrollY', 'stages', 'draft', 'postedSeen']) assert.ok(script.includes(key), key);
   assert.match(script, /addEventListener\('toggle'/, 'a stage opened or closed by the user is saved');
   assert.match(script, /addEventListener\('scroll'/, 'scroll is saved (debounced)');
   assert.ok(script.includes('setTimeout'), 'scroll is debounced');
   const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken'], 'saving state sends no message');
+  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'comment', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken'], 'saving state sends no message');
 });
 
 test('script (F6): when the focused control goes away and its section has no heading, focus falls to the header Refresh button, else the h1', () => {
@@ -1135,10 +1136,12 @@ function sectionOf(html: string, name: string): string {
 const h2sOf = (html: string): string[] => [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => textOf(m[1]));
 const allOf = (s: { banner: string; header: string; main: string; aside: string }): string => [s.banner, s.header, s.main, s.aside].join('\n');
 
-test('renderSections: main holds Merge status, CI, Description, Commits and Comments in that order; aside holds Reviewers, Assignees, Labels and Milestone', () => {
+test('renderSections: main holds Description, CI, Merge status, Commits and Comments in that order, as GitLab\'s page; aside holds Assignees, Reviewers, Labels and Milestone', () => {
   const s = renderSections(loaded());
-  assert.deepEqual(h2sOf(s.main).map((h) => h.replace(/ \(.*\)$/, '')), ['Merge status', 'CI', 'Description', 'Commits', 'Comments']);
-  assert.deepEqual(h2sOf(s.aside), ['Reviewers', 'Assignees', 'Labels', 'Milestone']);
+  assert.deepEqual(h2sOf(s.main).map((h) => h.replace(/ \(.*\)$/, '')), ['Description', 'CI', 'Merge status', 'Commits', 'Comments']);
+  assert.deepEqual(h2sOf(s.aside), ['Assignees', 'Reviewers', 'Labels', 'Milestone']);
+  const writable = renderSections(loaded({ canWrite: true }));
+  assert.deepEqual(h2sOf(writable.main).map((h) => h.replace(/ \(.*\)$/, '')), ['Description', 'CI', 'Merge status', 'Commits', 'Comments', 'Add a comment'], 'the comment box last');
   assert.equal(s.banner, '');
   assert.equal((allOf(s).match(/<h1\b/g) ?? []).length, 1, 'one h1 on the page');
 });
@@ -1155,7 +1158,7 @@ test('renderSections: while refreshing, the content stays and main is aria-busy;
   const busy = renderSections(loaded({ refreshing: true }));
   assert.match(busy.main, /^<div\b[^>]*\baria-busy="true"/, 'one wrapper around the sections, inside main');
   assert.equal(allOf(busy).split('aria-busy').length - 1, 1);
-  assert.deepEqual(h2sOf(busy.main).map((h) => h.replace(/ \(.*\)$/, '')), ['Merge status', 'CI', 'Description', 'Commits', 'Comments']);
+  assert.deepEqual(h2sOf(busy.main).map((h) => h.replace(/ \(.*\)$/, '')), ['Description', 'CI', 'Merge status', 'Commits', 'Comments']);
   const idle = renderSections(loaded({ refreshing: false }));
   assert.ok(!allOf(idle).includes('aria-busy'));
   assert.equal(textOf(busy.main.replace(/ aria-busy="true"/, '')), textOf(idle.main), 'the same content either way');
@@ -1492,21 +1495,14 @@ test('CI: a stage name, a job name and a status that came from .gitlab-ci.yml ar
 const descOf = (st: OverviewState): string => sectionOf(renderSections(st).main, 'description');
 const withDescription = (html: string | null | undefined, text?: string | null): OverviewState => loaded({}, { description_html: html, description: text });
 
-test('Description: the sanitized description_html, in a box the script can clamp, with a Show More button that is hidden until it is needed', () => {
+test('Description: the sanitized description_html, shown in full as GitLab shows it: no clamp and no Show More or Show Less', () => {
   const html = descOf(loaded());
-  assert.ok(html.includes('<p>Retry no longer resets the button state.</p>'));
-  const box = /<div\b([^>]*\bdata-clamp\b[^>]*)>/.exec(html);
-  assert.ok(box, 'a clamp target');
-  const id = attrsOf(box[1]).id;
-  assert.ok(id, 'it has an id');
-  const toggle = /<button\b([^>]*\bdata-clamp-toggle\b[^>]*)>([\s\S]*?)<\/button>/.exec(html);
-  assert.ok(toggle, 'the Show More button is in the HTML');
-  assert.equal(textOf(toggle[2]), 'Show More');
-  assert.match(toggle[1], /\bhidden\b/);
-  assert.equal(attrsOf(toggle[1])['aria-expanded'], 'false');
-  assert.equal(attrsOf(toggle[1])['aria-controls'], id);
-  assert.equal(attrsOf(toggle[1]).type, 'button');
-  assert.equal(countOf(renderSections(loaded()).main, `id="${id}"`), 1, 'the id is unique on the page');
+  assert.ok(html.includes('<div class="description"><p>Retry no longer resets the button state.</p></div>'));
+  assert.ok(!/<button\b/.test(html), 'no button in the description section');
+  assert.ok(!/data-clamp|Show More|Show Less|aria-expanded/.test(html));
+  const long = descOf(withDescription(Array.from({ length: 400 }, (_, i) => `<p>Line ${i}</p>`).join('')));
+  assert.equal(countOf(long, '<p>Line '), 400, 'every line of a long description is there');
+  assert.ok(!/<button\b/.test(long));
 });
 
 test('Description: the description goes through sanitizeDescription: links are rewritten, images become links, scripts are gone', () => {
@@ -1521,12 +1517,12 @@ test('Description: without description_html the description is shown escaped in 
   const plain = descOf(withDescription(null, 'Plain <b>text</b> & more'));
   assert.match(plain, /<pre\b[^>]*>Plain &lt;b&gt;text&lt;\/b&gt; &amp; more<\/pre>/);
   assert.ok(!/<b>/.test(plain));
-  assert.ok(/data-clamp/.test(plain), 'long text is clamped too');
+  assert.ok(plain.includes('<div class="description"><pre'), 'in the same box as rendered HTML');
   assert.ok(!textOf(plain).includes('too long'));
   for (const empty of [[null, null], ['', ''], [undefined, undefined], ['  \n', ' '], [null, undefined]] as const) {
     const html = descOf(withDescription(empty[0], empty[1]));
     assert.equal(textOf(html), 'Description No description', JSON.stringify(empty));
-    assert.ok(!/data-clamp/.test(html), 'nothing to clamp');
+    assert.ok(!html.includes('class="description"'), 'no empty box');
   }
 });
 
@@ -1555,13 +1551,13 @@ test('Description: a <pre> or <table> written as text or inside an attribute doe
 });
 
 test('Description: headings in the description move two levels down, so the page keeps one h1 and an h2 per section', () => {
-  const box = /data-clamp>([\s\S]*)<\/div><button/.exec(descOf(withDescription('<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>')))?.[1] ?? '';
+  const box = /<div class="description">([\s\S]*)<\/div><\/section>/.exec(descOf(withDescription('<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>')))?.[1] ?? '';
   assert.deepEqual(
     [...box.matchAll(/<\/?(h[1-6])>/g)].map((m) => m[0]),
     ['<h3>', '</h3>', '<h4>', '</h4>', '<h5>', '</h5>', '<h6>', '</h6>', '<h6>', '</h6>', '<h6>', '</h6>'],
     'h1 to h3, h2 to h4, h3 to h5, and h4, h5, h6 stop at h6',
   );
-  assert.deepEqual(h2sOf(renderSections(withDescription('<h1>x</h1><h2>in the text</h2>')).main).map((h) => h.replace(/ \(.*\)$/, '')), ['Merge status', 'CI', 'Description', 'Commits', 'Comments'], 'no extra h2');
+  assert.deepEqual(h2sOf(renderSections(withDescription('<h1>x</h1><h2>in the text</h2>')).main).map((h) => h.replace(/ \(.*\)$/, '')), ['Description', 'CI', 'Merge status', 'Commits', 'Comments'], 'no extra h2');
   assert.equal(((allOf(renderSections(withDescription('<h1>x</h1>'))).match(/<h1\b/g)) ?? []).length, 1, 'only the title is an h1');
 });
 
@@ -1818,19 +1814,32 @@ test('AC-12: the page never holds a token or a header name, and nothing in the s
 });
 
 // ---------------------------------------------------------------------------------------------
-// The page script: the clamp (§9.3)
+// The page script: no clamp; the comment box
 // ---------------------------------------------------------------------------------------------
 
-test('script: the description clamp is handled by the script: Show More and Show Less, aria-expanded, 320 px, kept across updates, expanded when focus reaches hidden content', () => {
+test('script and style: the description clamp is gone, Show More and Show Less with it', () => {
   const { script, style } = shellParts('n0nce');
-  for (const needle of ['Show More', 'Show Less', 'aria-expanded', 'data-clamp-toggle', 'mr-description', '320']) assert.ok(script.includes(needle), needle);
-  assert.match(style, /\.clamped\s*\{[^}]*max-height:\s*320px/, 'the clamp is 320 px');
-  assert.match(style, /\.clamped\s*\{[^}]*overflow:\s*hidden/);
-  assert.ok(script.includes('focusin'), 'content that gets focus while clipped is shown');
-  assert.match(script, /hasAttribute\('data-clamp-toggle'\)\) s = '\[data-clamp-toggle\]'/, 'the toggle is found again after an update, so focus stays on it');
-  assert.ok(!/innerHTML\s*=\s*[^;]*(?:Show|clamp)/i.test(script), 'the button text is set as text');
-  const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken'], 'the clamp sends nothing');
+  for (const needle of ['Show More', 'Show Less', 'clamp', 'mr-description', 'aria-expanded', 'focusin']) assert.ok(!script.includes(needle), needle);
+  assert.ok(!/clamp/.test(style));
+});
+
+test('script: the comment box keeps the draft in the script, puts it back after every update, empties it when data-posted goes up, and posts with a literal type', () => {
+  const { script } = shellParts('n0nce');
+  assert.match(script, /postMessage\(\{ type: 'comment', body: draft \}\)/, 'the only message with page text: what the user typed');
+  assert.ok(script.includes("textarea[data-comment]") && script.includes("button[data-action=\"comment\"]"));
+  assert.ok(script.includes("getAttribute('data-posted')") && /posted > postedSeen/.test(script), 'a posted comment empties the box');
+  assert.match(script, /if \(cp\.box\.value !== draft\) cp\.box\.value = draft;/, 'the draft goes back as a value, never as HTML');
+  assert.ok(!/innerHTML\s*=\s*[^;]*draft/.test(script), 'the draft is never parsed as HTML');
+  assert.match(script, /draft\.trim\(\) === ''/, 'a blank draft is not sent, and its button is disabled');
+  assert.match(
+    script,
+    /function sendComment\(\) \{\s*var cp = commentParts\(\);\s*if \(!cp \|\| cp\.button\.hasAttribute\('data-busy'\) \|\| draft\.trim\(\) === ''\) return;/,
+    'sending checks the box, the busy marker and a blank draft first (Ctrl+Enter skips the button)',
+  );
+  assert.ok(script.includes("hasAttribute('data-busy')"), 'nothing is sent while a comment is being posted');
+  assert.ok(/event\.key !== 'Enter' \|\| !\(event\.ctrlKey \|\| event\.metaKey\)/.test(script), 'Ctrl+Enter or Cmd+Enter posts');
+  assert.ok(script.includes('COMMENT_MAX = 1000000'), 'the draft is cut to GitLab\'s limit');
+  assert.match(script, /syncComment\(\);\s*var note = msg\.announce/, 'after the sections of an update are in place');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -2839,5 +2848,133 @@ test('acceptMessage: approve, unapprove and merge pass only when the page offers
 test('acceptMessage and availableActions together: a read-only page lets no action through', () => {
   for (const st of [actionable({ canWrite: false }), actionable({ error: { kind: 'network', message: 'x' } }), actionable({}, { state: 'merged' })]) {
     for (const type of ['approve', 'unapprove', 'merge']) assert.equal(acceptMessage({ type }, gate({ actions: availableActions(st) })), undefined, type);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Comments: the list, the box, and what the gate lets through
+// ---------------------------------------------------------------------------------------------
+
+const note = (id: number, body: string, over: Partial<GlNote> = {}): GlNote => ({ id, body, author: BOB, created_at: '2026-12-02T11:00:00Z', system: false, ...over });
+const withNotes = (notes: GlNote[] | undefined, over: Partial<MergeRequestDetail> = {}, st: Partial<OverviewState> = {}): OverviewState =>
+  loaded(st, {}, { notes, moreNotes: false, ...over });
+const listOf = (st: OverviewState): string => sectionOf(renderSections(st).main, 'comments');
+
+test('Comments: each comment shows @author with the name in title, the time linked to the comment in GitLab, and the text as typed', () => {
+  const html = listOf(withNotes([note(901, 'Why the retry?'), note(903, 'Looks good\n\n- one\n- two', { author: AMY })]));
+  assert.match(html, /<h2 tabindex="-1">Comments \(4\)<\/h2>/, 'the count GitLab gives');
+  assert.equal(textOf(html), 'Comments (4) @bob · 1h ago Why the retry? @amy · 1h ago Looks good - one - two');
+  assert.ok(html.includes('<span title="Bob Roe">@bob</span>'));
+  assert.equal(control(html, '1h ago').attrs.href, `${MR_WEB_URL}#note_901`);
+  assert.match(html, /<div class="note-body">Looks good\n\n- one\n- two<\/div>/, 'line breaks kept for pre-wrap, markdown not rendered');
+  assert.ok(html.indexOf('Why the retry?') < html.indexOf('Looks good'), 'in the order given: oldest first');
+});
+
+test('Comments: the text is escaped, never rendered: markup and links in a comment are only text', () => {
+  const html = listOf(withNotes([note(1, '<img src=x onerror=alert(1)> [link](javascript:alert(1)) <a href="https://evil.example">x</a>', { author: { ...BOB, name: '"><script>' } })]));
+  assert.ok(!/<img|<script|<a href="https:\/\/evil|<a href="javascript/i.test(html), html);
+  assert.ok(textOf(html).includes('<img src=x onerror=alert(1)> [link](javascript:alert(1))'));
+  assert.ok(html.includes('title="&quot;&gt;&lt;script&gt;"'));
+});
+
+test('Comments: an internal comment gets a pill, a comment on the diff names its file, and an author-less one reads Someone', () => {
+  const html = listOf(withNotes([
+    note(1, 'secret', { internal: true }),
+    note(2, 'older secret', { confidential: true }),
+    note(3, 'nit', { type: 'DiffNote', position: { new_path: 'src/<a>.ts', old_path: 'src/old.ts' } }),
+    note(4, 'removed line', { position: { old_path: 'src/gone.ts' } }),
+    note(5, 'ghost', { author: undefined }),
+  ]));
+  const rows = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[1]));
+  assert.deepEqual(rows, [
+    '@bob · 1h ago internal secret',
+    '@bob · 1h ago internal older secret',
+    '@bob · 1h ago · on src/<a>.ts nit',
+    '@bob · 1h ago · on src/gone.ts removed line',
+    'Someone · 1h ago ghost',
+  ]);
+  assert.ok(html.includes('<code>src/&lt;a&gt;.ts</code>'));
+});
+
+test('Comments: a very long comment is cut at 20,000 characters with a link to the whole comment', () => {
+  const html = listOf(withNotes([note(7, 'a'.repeat(25_000))]));
+  assert.equal(countOf(html, 'a'.repeat(1000)), 20, 'twenty thousand characters');
+  assert.ok(html.includes(`${'a'.repeat(20)}…</div>`));
+  assert.equal(control(html, 'See the whole comment in GitLab').attrs.href, `${MR_WEB_URL}#note_7`);
+});
+
+test('Comments: more than shown gives a link to all of them first; none says "No comments"; not loaded falls back to the count line', () => {
+  const more = listOf(withNotes([note(1, 'x')], { moreNotes: true }));
+  const link = control(more, 'Showing the 50 most recent comments — see all in GitLab');
+  assert.equal(link.attrs.href, `${MR_WEB_URL}#notes`);
+  assert.ok(more.indexOf('Showing the 50') < more.indexOf('<ol class="notes">'), 'above the list, where the older ones would be');
+  assert.equal(textOf(listOf(withNotes([]))), 'Comments (4) No comments');
+  assert.equal(textOf(listOf(withNotes(undefined))), 'Comments 4 comments · View comments in GitLab', 'an older load without notes');
+});
+
+test('Comments: a failed notes request says so, keeps the count line, and the rest of the page renders', () => {
+  const html = listOf(withNotes([], { notesError: '<b>500</b> Internal Server Error' }));
+  assert.equal(textOf(html), 'Comments (4) ⚠ Could not load comments: <b>500</b> Internal Server Error 4 comments · View comments in GitLab');
+  assert.ok(!html.includes('<b>500'), 'escaped');
+  assert.ok(textOf(sectionOf(renderSections(withNotes([], { notesError: 'x' })).main, 'commits')).startsWith('Commits'));
+});
+
+/** The comment box section, or '' when the page has none. */
+const boxOf = (st: OverviewState): string => /<section data-section="comment-box">[\s\S]*?<\/section>/.exec(renderSections(st).main)?.[0] ?? '';
+
+test('canComment and the box: only with write access and a loaded merge request, on any state, and still after a failed refresh', () => {
+  assert.equal(canComment(loaded({ canWrite: true })), true);
+  for (const state of ['merged', 'closed', 'locked']) assert.equal(canComment(loaded({ canWrite: true }, { state })), true, state);
+  assert.equal(canComment(loaded({ canWrite: true, error: { kind: 'network', message: 'x' } })), true, 'a failed refresh keeps the box and what was typed');
+  for (const st of [loaded(), loaded({ canWrite: false }), loading({ canWrite: true }), loaded({ canWrite: true, error: { kind: 'removed', message: 'x' } })]) {
+    assert.equal(canComment(st), false);
+    assert.equal(boxOf(st), '');
+  }
+  assert.notEqual(boxOf(loaded({ canWrite: true })), '');
+});
+
+test('the comment box: a labelled textarea that holds no text, GitLab\'s limit, a Comment button, and its own hidden heading', () => {
+  const html = boxOf(loaded({ canWrite: true }));
+  const box = /<textarea\b([^>]*)><\/textarea>/.exec(html);
+  assert.ok(box, 'an empty textarea: the script puts the draft in');
+  const attrs = attrsOf(box[1]);
+  assert.equal(attrs['aria-label'], 'Comment');
+  assert.equal(attrs.placeholder, 'Write a comment');
+  assert.equal(attrs.maxlength, String(NOTE_BODY_LIMIT));
+  assert.equal(attrs['data-posted'], '0');
+  assert.ok(!('readonly' in attrs));
+  const button = control(html, 'Comment');
+  assert.deepEqual([button.tag, button.attrs.type, button.attrs.class, button.attrs['data-action']], ['button', 'button', 'btn btn-primary', 'comment']);
+  assert.ok(!('aria-disabled' in button.attrs) && !('data-busy' in button.attrs));
+  assert.match(html, /<h2 tabindex="-1" class="visually-hidden">Add a comment<\/h2>/);
+  assert.ok(textOf(html).includes('Markdown and quick actions work as in GitLab'));
+});
+
+test('the comment box while posting: read-only, "Commenting…", busy and disabled; data-posted counts the comments posted', () => {
+  const html = boxOf(loaded({ canWrite: true, commenting: true, commentsPosted: 2 }));
+  const attrs = attrsOf(/<textarea\b([^>]*)>/.exec(html)?.[1] ?? '');
+  assert.ok('readonly' in attrs);
+  assert.equal(attrs['data-posted'], '2');
+  const button = control(html, 'Commenting…');
+  assert.equal(button.attrs['aria-disabled'], 'true');
+  assert.ok('data-busy' in button.attrs);
+});
+
+test('the comment box section is the same HTML whatever the comments are, so new comments never rebuild it', () => {
+  const a = boxOf(withNotes([note(1, 'x')], {}, { canWrite: true }));
+  const b = boxOf(withNotes([note(1, 'x'), note(2, 'y')], { moreNotes: true }, { canWrite: true, refreshing: true }));
+  assert.equal(a, b);
+});
+
+test('acceptMessage: comment passes only while the box is on the page, with a body that is a non-blank string within the limit, and comes back with only its body', () => {
+  const open = gate({ canComment: true });
+  assert.deepEqual(acceptMessage({ type: 'comment', body: 'LGTM', url: 'https://evil.example', command: 'x' }, open), { type: 'comment', body: 'LGTM' });
+  assert.deepEqual(acceptMessage({ type: 'comment', body: '  spaced  \n' }, open), { type: 'comment', body: '  spaced  \n' }, 'sent as typed');
+  assert.deepEqual(acceptMessage({ type: 'comment', body: 'x'.repeat(NOTE_BODY_LIMIT) }, open), { type: 'comment', body: 'x'.repeat(NOTE_BODY_LIMIT) });
+  for (const body of [undefined, null, '', ' ', '\n\t', 'x'.repeat(NOTE_BODY_LIMIT + 1), 7, ['LGTM'], { toString: () => 'LGTM' }, new String('LGTM')]) {
+    assert.equal(acceptMessage({ type: 'comment', body }, open), undefined, show(body));
+  }
+  for (const closed of [gate(), gate({ canComment: false }), gate({ canComment: true, removed: true })]) {
+    assert.equal(acceptMessage({ type: 'comment', body: 'LGTM' }, closed), undefined);
   }
 });
