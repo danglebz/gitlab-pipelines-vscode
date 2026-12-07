@@ -2,7 +2,7 @@
   "name": "gitlab-pipelines-multi-instance",
   "displayName": "GitLab Pipelines for Multiple Instances",
   "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve, merge and comments, and failure notifications",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "publisher": "danglebz",
   "private": true,
   "license": "MIT",

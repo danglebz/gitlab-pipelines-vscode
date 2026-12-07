@@ -2,6 +2,14 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.5.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.4.0...v2.5.0) (2026-12-07)
+
+
+### Added
+
+* **mr:** bring back Show More and Show Less on a long description ([ab881cd](https://github.com/danglebz/gitlab-pipelines-vscode/commit/ab881cd57aad07c91eaf5c60d7900c18738779e9))
+* **mr:** show Approve as a primary button, and outline secondary buttons ([98131fe](https://github.com/danglebz/gitlab-pipelines-vscode/commit/98131fe6ec4213e3b8996fb45d972f5cc26b2050))
+
 ## [2.4.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.3.0...v2.4.0) (2026-12-07)
 
 
