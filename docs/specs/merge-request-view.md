@@ -691,6 +691,8 @@ Error panel: the heading `⚠ Could not load !<iid>`, then `[<account label>] <m
 
 **Package description:** `One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications`
 
+> Since 2.2.1 (ADR 0015): `One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve and merge, and failure notifications`
+
 **Webview:**
 
 | Kind | Strings |

@@ -3202,10 +3202,10 @@ test('AC-12: the token appears nowhere in the page, the posted sections, the loa
 // AC-13: the manifest (S4)
 // ---------------------------------------------------------------------------------------------
 
-test('AC-13: the package description is the string of §9.6', () => {
+test('AC-13: the package description is the string of §9.6, with approve and merge since ADR 0015', () => {
   assert.equal(
     readManifest().description,
-    'One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications',
+    'One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve and merge, and failure notifications',
   );
 });
 
