@@ -137,6 +137,27 @@ export interface GlApprovals {
 
 export type MergeRequestGroup = 'review_requested' | 'assigned' | 'created';
 
+/**
+ * A note on a merge request: a comment, a reply in a thread, a comment on a line of the diff (`type: 'DiffNote'`), or a
+ * system note GitLab writes itself ("merged", "added 2 commits"), which has `system: true`. `body` is markdown.
+ */
+export interface GlNote {
+  id: number;
+  body: string;
+  author?: GlUser;
+  created_at: string;
+  system?: boolean;
+  /** An internal note, seen only by project members. Older instances call it `confidential`. */
+  internal?: boolean;
+  confidential?: boolean;
+  type?: string | null;
+  /** For a comment on a line of the diff: the file. */
+  position?: { new_path?: string; old_path?: string } | null;
+}
+
+/** GitLab's own limit for a note body, in characters. */
+export const NOTE_BODY_LIMIT = 1_000_000;
+
 export interface Page<T> {
   items: T[];
   more: boolean;
@@ -253,6 +274,12 @@ function commitSha(sha: string): string {
   return sha;
 }
 
+function noteBody(body: string): string {
+  if (typeof body !== 'string' || body.trim() === '') throw new RangeError('A comment must not be empty');
+  if (body.length > NOTE_BODY_LIMIT) throw new RangeError(`A comment must be at most ${NOTE_BODY_LIMIT} characters`);
+  return body;
+}
+
 function pageSize(perPage: number): number {
   if (!Number.isSafeInteger(perPage) || perPage <= 0) throw new RangeError('A page size must be a positive integer');
   return perPage;
@@ -310,7 +337,8 @@ export class GitLabClient {
     this.#timeoutMs = timeoutMs;
   }
 
-  async #send(method: 'GET' | 'POST' | 'PUT', path: string, query?: Query): Promise<Response> {
+  /** `json` is the request body of a write; a 307 or 308 sends it again with the same method, as the redirect rule allows. */
+  async #send(method: 'GET' | 'POST' | 'PUT', path: string, query?: Query, json?: Record<string, string>): Promise<Response> {
     let url = new URL(`${this.baseUrl}/api/v4/${path}`);
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v === undefined) continue;
@@ -323,12 +351,13 @@ export class GitLabClient {
       let res: Response;
       try {
         // `redirect: 'manual'` hands the 3xx back, so the token only goes where `isAllowedRedirect` says (R12).
-        res = await fetch(url, {
-          method,
-          headers: { 'PRIVATE-TOKEN': this.#token, Accept: 'application/json' },
-          redirect: 'manual',
-          signal,
-        });
+        const headers = { 'PRIVATE-TOKEN': this.#token, Accept: 'application/json' };
+        res = await fetch(
+          url,
+          json === undefined || method === 'GET'
+            ? { method, headers, redirect: 'manual', signal }
+            : { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(json), redirect: 'manual', signal },
+        );
       } catch (e) {
         throw new GitLabError(networkMessage(e, url.host), undefined);
       }
@@ -491,6 +520,15 @@ export class GitLabClient {
   }
 
   /**
+   * One page of the notes of a merge request, newest first: comments and GitLab's system notes together, as the API
+   * gives them. `more` is true when there is a next page.
+   */
+  async listMergeRequestNotes(project: number | string, iid: number, perPage = 100): Promise<Page<GlNote>> {
+    const path = `projects/${projectSegment(project)}/merge_requests/${mergeRequestIid(iid)}/notes`;
+    return this.#page<GlNote>(path, { sort: 'desc', order_by: 'created_at', per_page: pageSize(perPage), page: 1 });
+  }
+
+  /**
    * Best effort (R10): `undefined` for any failure of the request (no access, an older instance, a login page, a
    * redirect, no connection) and for a body without an `approved_by` list. A bad project or iid still throws, before
    * any request, like the other methods.
@@ -510,8 +548,16 @@ export class GitLabClient {
   }
 
   /** A write whose answer is not used: the overview loads the merge request again afterwards. The body is read and dropped. */
-  async #act(method: 'POST' | 'PUT', path: string, query?: Query): Promise<void> {
-    await discardBody(await this.#send(method, path, query));
+  async #act(method: 'POST' | 'PUT', path: string, query?: Query, json?: Record<string, string>): Promise<void> {
+    await discardBody(await this.#send(method, path, query, json));
+  }
+
+  /**
+   * Adds a comment as the token's user, in the request body (never the URL). GitLab treats it as it treats a comment
+   * typed on its own page: markdown, mentions and quick actions such as `/merge` all apply.
+   */
+  async createMergeRequestNote(projectId: number, iid: number, body: string): Promise<void> {
+    await this.#act('POST', `projects/${projectSegment(projectId)}/merge_requests/${mergeRequestIid(iid)}/notes`, undefined, { body: noteBody(body) });
   }
 
   /**

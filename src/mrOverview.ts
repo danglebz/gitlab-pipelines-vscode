@@ -4,10 +4,11 @@ import type { AccountStore } from './accounts.ts';
 import { getConfig } from './config.ts';
 import { GitLabError, errorMessage, type GitLabClient } from './gitlab.ts';
 import type { JobLogProvider } from './jobLog.ts';
-import { displayState, loadMergeRequestDetail, mergeSettings, mergeStatusKey, overviewKey, type MergeRequestDetail, type MergeRequestRef } from './mergeRequest.ts';
+import { displayState, loadMergeRequestDetail, mergeSettings, mergeStatusKey, overviewKey, quickActionsOf, type MergeRequestDetail, type MergeRequestRef } from './mergeRequest.ts';
 import {
   acceptMessage,
   availableActions,
+  canComment,
   loadErrorFrom,
   renderSections,
   renderShell,
@@ -56,6 +57,9 @@ function send(client: GitLabClient, action: MergeRequestAction, projectId: numbe
       return client.mergeMergeRequest(projectId, iid, sha);
   }
 }
+
+/** Read through a function, so a check after an `await` sees the state as it is then. */
+const isCommenting = (tab: { state: OverviewState }): boolean => tab.state.commenting === true;
 
 /** The time shown in "Last updated HH:MM:SS", as the page's own toolbar writes it. */
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString('en-GB');
@@ -258,6 +262,8 @@ export class MergeRequestOverview implements vscode.Disposable {
       removed: tab.removed,
       // One action at a time: while one runs, the page shows every action button disabled, and none is accepted.
       actions: tab.state.acting === undefined ? availableActions(this.viewState(tab)) : new Set(),
+      // One comment at a time, like the actions.
+      canComment: tab.state.commenting !== true && canComment(this.viewState(tab)),
     });
     switch (accepted?.type) {
       case 'ready':
@@ -280,7 +286,55 @@ export class MergeRequestOverview implements vscode.Disposable {
       case 'merge':
         void this.act(tab, accepted.type);
         break;
+      case 'comment':
+        void this.comment(tab, accepted.body);
+        break;
     }
+  }
+
+  /**
+   * Posts what the user typed as a comment on the merge request the tab loaded. A comment needs no dialog, since typing
+   * it and clicking Comment is the choice. A comment with quick actions (`/merge`, `/approve` …) is different: GitLab
+   * runs them, so the extension always asks first, as Merge does. Success empties the box (`commentsPosted`) and
+   * reloads, so the comment shows. Failure keeps the text in the box. Never rejects.
+   */
+  private async comment(tab: Tab, body: string): Promise<void> {
+    const detail = tab.state.detail;
+    const account = this.store.get(tab.accountId);
+    if (!detail || !account || tab.state.commenting === true) return;
+    const { mr } = detail;
+    const commands = quickActionsOf(body);
+    if (commands.length > 0) {
+      const where = `${detail.projectPath || mr.web_url} · ${account.label}`;
+      const pick = await vscode.window.showWarningMessage(
+        neutralizeLinks(`Post this comment on !${mr.iid}?`),
+        { modal: true, detail: `GitLab will run its quick actions: ${commands.join(', ')}.\n${where}` },
+        'Post Comment',
+      );
+      // The dialog waited: the tab may have closed, or another comment started.
+      if (pick !== 'Post Comment' || tab.disposed || tab.removed || isCommenting(tab)) return;
+    }
+
+    tab.state = { ...tab.state, commenting: true };
+    this.post(tab);
+    let posted = false;
+    try {
+      // Read again: the token may have changed, or the account been locked, while the dialog was open.
+      const current = this.store.get(tab.accountId);
+      if (!current || !this.store.canWrite(current)) throw new Error(`Account ${account.label} is read-only`);
+      const client = await this.store.client(current);
+      if (!client) throw new Error(NO_TOKEN);
+      await client.createMergeRequestNote(mr.project_id, mr.iid, body);
+      posted = true;
+      vscode.window.setStatusBarMessage(`$(check) Commented on !${mr.iid}`, 4000);
+    } catch (e) {
+      void vscode.window.showErrorMessage(neutralizeLinks(`Could not comment on !${mr.iid}: ${errorMessage(e)}`));
+    }
+    if (tab.disposed) return;
+    tab.state = { ...tab.state, commenting: false, commentsPosted: (tab.state.commentsPosted ?? 0) + (posted ? 1 : 0) };
+    if (tab.removed) return;
+    this.post(tab);
+    if (posted) void this.load(tab, { supersede: true });
   }
 
   /** The tab's state as the page is built from it: write access is read from the account each time, so a change shows at the next post. */

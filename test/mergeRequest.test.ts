@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { GitLabClient, GitLabError, isAllowedRedirect, type GlMergeRequestDetail, type MergeRequestGroup } from '../src/gitlab.ts';
+import { GitLabClient, GitLabError, NOTE_BODY_LIMIT, isAllowedRedirect, type GlMergeRequestDetail, type MergeRequestGroup } from '../src/gitlab.ts';
 import {
   dashboardUrl,
   displayState,
@@ -17,6 +17,7 @@ import {
   mergeRequestUrlFromUri,
   mergeStatusKey,
   overviewKey,
+  quickActionsOf,
   type AccountRef,
   type MergeRequestDisplayState,
   type MergeRequestUrl,
@@ -615,18 +616,31 @@ const jobOf = (id: number, name: string, stage: string, over: Record<string, unk
 });
 const JOBS = [jobOf(7001, 'lint', 'test'), jobOf(7002, 'unit', 'test'), jobOf(7003, 'build', 'build')];
 
+/** A note as the notes API sends it, newest first in the fixture below. */
+const noteOf = (id: number, body: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id,
+  body,
+  author: BOB,
+  created_at: `2026-12-02T09:${String(10 + (id % 50)).padStart(2, '0')}:00Z`,
+  system: false,
+  ...over,
+});
+/** Newest first, as the loader asks for them: two comments around a system note. */
+const NOTES = [noteOf(903, 'Looks good to me'), noteOf(902, 'added 1 commit', { system: true }), noteOf(901, 'Why the retry?')];
+
 /**
- * Serves what the loader asks for after the merge request: commits and approvals under the merge request's path
+ * Serves what the loader asks for after the merge request: commits, approvals and notes under the merge request's path
  * (`<project>` as it appears on the wire), and the jobs of PIPELINE in its own project 99. Pass a reply to override one.
  */
 function serveRest(
   fake: FakeGitLab,
   project: string,
-  over: { commits?: FakeReply; approvals?: FakeReply; jobs?: FakeReply } = {},
+  over: { commits?: FakeReply; approvals?: FakeReply; jobs?: FakeReply; notes?: FakeReply } = {},
 ): void {
   const base = `${fake.apiPath}/projects/${project}/merge_requests/510`;
   fake.route('GET', `${base}/commits`, over.commits ?? { json: COMMITS });
   fake.route('GET', `${base}/approvals`, over.approvals ?? { json: { approved: true, approved_by: [{ user: BOB }] } });
+  fake.route('GET', `${base}/notes`, over.notes ?? { json: NOTES });
   fake.route('GET', `${fake.apiPath}/projects/99/pipelines/5001/jobs`, over.jobs ?? { json: JOBS });
 }
 
@@ -1209,6 +1223,9 @@ interface RawRequest {
   method: string | undefined;
   url: string | undefined;
   token: string | string[] | undefined;
+  /** The request body as text, '' when there was none. */
+  body: string;
+  contentType: string | undefined;
 }
 type RawReply = { status: number; location?: string; json?: unknown };
 
@@ -1220,12 +1237,17 @@ async function withRawServers<T>(
   const seen: RawRequest[] = [];
   const listen = async (who: string, reply: (req: { url: string; method: string }) => RawReply): Promise<Server> => {
     const server = createServer((req, res) => {
-      seen.push({ who, method: req.method, url: req.url, token: req.headers['private-token'] });
-      const r = reply({ url: req.url ?? '', method: req.method ?? '' });
-      res.statusCode = r.status;
-      if (r.location !== undefined) res.setHeader('location', r.location);
-      if (r.json !== undefined) res.setHeader('content-type', 'application/json');
-      res.end(r.json === undefined ? '' : JSON.stringify(r.json));
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        seen.push({ who, method: req.method, url: req.url, token: req.headers['private-token'], body, contentType: req.headers['content-type'] });
+        const r = reply({ url: req.url ?? '', method: req.method ?? '' });
+        res.statusCode = r.status;
+        if (r.location !== undefined) res.setHeader('location', r.location);
+        if (r.json !== undefined) res.setHeader('content-type', 'application/json');
+        res.end(r.json === undefined ? '' : JSON.stringify(r.json));
+      });
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     return server;
@@ -1917,7 +1939,7 @@ test('getMergeRequestApprovals throws before any request for a bad iid or projec
   });
 });
 
-test('loadMergeRequestDetail sends the merge request first, then commits, approvals and the pipeline\'s jobs, all GETs with the token', async () => {
+test('loadMergeRequestDetail sends the merge request first, then commits, approvals, notes and the pipeline\'s jobs, all GETs with the token', async () => {
   await withFake(async (fake) => {
     serveMr(fake, { head_pipeline: PIPELINE });
     serveRest(fake, 'acme%2Fsub%2Fapi');
@@ -1929,6 +1951,7 @@ test('loadMergeRequestDetail sends the merge request first, then commits, approv
       [
         'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510/approvals',
         'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510/commits?page=1&per_page=20',
+        'GET /api/v4/projects/acme%2Fsub%2Fapi/merge_requests/510/notes?order_by=created_at&page=1&per_page=100&sort=desc',
         // the pipeline's own project (a fork: 99), not the merge request's project 42
         'GET /api/v4/projects/99/pipelines/5001/jobs?page=1&per_page=100',
       ].sort(),
@@ -1944,7 +1967,7 @@ test('loadMergeRequestDetail asks for commits and approvals with the project as 
     const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 42, iid: 510 });
     assert.deepEqual(
       [...describeRequests(fake).slice(1)].sort(),
-      ['GET /api/v4/projects/42/merge_requests/510/approvals', 'GET /api/v4/projects/42/merge_requests/510/commits?page=1&per_page=20'],
+      ['GET /api/v4/projects/42/merge_requests/510/approvals', 'GET /api/v4/projects/42/merge_requests/510/commits?page=1&per_page=20', 'GET /api/v4/projects/42/merge_requests/510/notes?order_by=created_at&page=1&per_page=100&sort=desc'],
     );
     assert.equal(loaded.commits.length, 3);
     assert.deepEqual(loaded.approvedBy, [BOB]);
@@ -1957,7 +1980,7 @@ test('loadMergeRequestDetail on a sub-path install keeps every request under the
       serveMr(fake, { head_pipeline: PIPELINE });
       serveRest(fake, 'acme%2Fsub%2Fapi');
       const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
-      assert.equal(fake.requests.length, 4);
+      assert.equal(fake.requests.length, 5);
       assert.ok(fake.requests.every((r) => r.path.startsWith('/gitlab/api/v4/projects/')));
       assert.equal(loaded.jobs.length, 3);
       assert.equal(loaded.commits.length, 3);
@@ -1966,8 +1989,8 @@ test('loadMergeRequestDetail on a sub-path install keeps every request under the
   );
 });
 
-test('loadMergeRequestDetail requests commits, approvals and jobs in parallel, once the merge request has answered', async () => {
-  // The three answers are held back until all three requests are in. A loader that asked one after the other would
+test('loadMergeRequestDetail requests commits, approvals, notes and jobs in parallel, once the merge request has answered', async () => {
+  // The four answers are held back until all four requests are in. A loader that asked one after the other would
   // wait for an answer that never comes, and the client's own timeout would turn that into errors.
   const held: Array<() => void> = [];
   const log: string[] = [];
@@ -1990,15 +2013,18 @@ test('loadMergeRequestDetail requests commits, approvals and jobs in parallel, o
     held.push(() => {
       if (path.endsWith('/commits')) send(COMMITS);
       else if (path.endsWith('/approvals')) send({ approved_by: [{ user: BOB }] });
+      else if (path.endsWith('/notes')) send(NOTES);
       else send(JOBS);
     });
-    if (held.length === 3) for (const release of held) release();
+    if (held.length === 4) for (const release of held) release();
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   try {
     const { port } = server.address() as AddressInfo;
     const loaded = await loadMergeRequestDetail(new GitLabClient(`http://127.0.0.1:${port}`, TOKEN, 1500), { project: 42, iid: 510 });
-    assert.deepEqual(log, ['mr', 'after-mr', 'after-mr', 'after-mr']);
+    assert.deepEqual(log, ['mr', 'after-mr', 'after-mr', 'after-mr', 'after-mr']);
+    assert.equal(loaded.notesError, undefined);
+    assert.deepEqual(loaded.notes?.map((n) => n.id), [901, 903]);
     assert.equal(loaded.commitsError, undefined);
     assert.equal(loaded.jobsError, undefined);
     assert.equal(loaded.commits.length, 3);
@@ -2287,7 +2313,7 @@ test('loadMergeRequestDetail: with no pipeline no jobs are requested and there i
       assert.deepEqual(loaded.jobs, [], JSON.stringify(over));
       assert.equal(loaded.jobsError, undefined, JSON.stringify(over));
       assert.ok(!fake.requests.some((r) => r.path.includes('/pipelines/')), `no jobs request: ${JSON.stringify(over)}`);
-      assert.equal(fake.requests.length, 3, 'the merge request, commits and approvals');
+      assert.equal(fake.requests.length, 4, 'the merge request, commits, approvals and notes');
     });
   }
 });
@@ -2704,4 +2730,185 @@ test('a 409 (the source branch moved on) and other error statuses reject with th
       );
     }
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Comments: the notes the overview shows, and the comment it posts
+// ---------------------------------------------------------------------------------------------
+
+const NOTES_URL = '/api/v4/projects/42/merge_requests/29/notes';
+
+test('createMergeRequestNote posts the comment as JSON in the body, never in the URL, with the token, and sends it once', async () => {
+  const body = 'Looks good.\n\n- one\n- two\n\nCafé ✓ & <b>not html</b> ?x=1#y';
+  await withRawServers(
+    () => ({ status: 201, json: { id: 1, body } }),
+    async ({ client, seen }) => {
+      assert.equal(await client.createMergeRequestNote(42, 29, body), undefined);
+      assert.deepEqual(seen.map((r) => `${r.who} ${r.method} ${r.url}`), [`instance POST ${NOTES_URL}`]);
+      assert.equal(seen[0]?.token, TOKEN);
+      assert.equal(seen[0]?.contentType, 'application/json');
+      assert.deepEqual(JSON.parse(seen[0]?.body ?? ''), { body }, 'the text as typed');
+    },
+  );
+});
+
+test('createMergeRequestNote accepts any 2xx, with or without a JSON body (a comment of quick actions only gets 202)', async () => {
+  for (const reply of [{ status: 201, json: { id: 1 } }, { status: 202, json: { commands_changes: {} } }, { status: 200 }, { status: 204 }] satisfies RawReply[]) {
+    await withRawServers(
+      () => reply,
+      async ({ client }) => {
+        assert.equal(await client.createMergeRequestNote(42, 29, '/approve'), undefined, String(reply.status));
+      },
+    );
+  }
+});
+
+test('createMergeRequestNote rejects a blank comment, one over GitLab\'s limit, and a bad project or iid, before any request', async () => {
+  await withRawServers(
+    () => ({ status: 201, json: {} }),
+    async ({ client, seen }) => {
+      for (const body of ['', ' ', '\n\t ', 'x'.repeat(NOTE_BODY_LIMIT + 1)]) {
+        const e = await rejection(client.createMergeRequestNote(42, 29, body));
+        assert.ok(e instanceof RangeError, `${body.length} chars: ${String(e)}`);
+      }
+      for (const body of [undefined, null, 7, ['x'], { body: 'x' }]) {
+        const e = await rejection(client.createMergeRequestNote(42, 29, body as unknown as string));
+        assert.ok(e instanceof RangeError, `${JSON.stringify(body)}: ${String(e)}`);
+      }
+      for (const [project, iid] of [[0, 29], [-1, 29], [1.5, 29], [42, 0], [42, 2.5]]) {
+        const e = await rejection(client.createMergeRequestNote(project, iid, 'x'));
+        assert.ok(e instanceof RangeError, `${project}/${iid}: ${String(e)}`);
+      }
+      assert.deepEqual(seen, [], 'nothing was sent');
+      assert.equal(await client.createMergeRequestNote(42, 29, 'x'.repeat(NOTE_BODY_LIMIT)), undefined, 'exactly the limit is fine');
+    },
+  );
+});
+
+test('createMergeRequestNote: a 301, 302 or 303 throws kind redirect and is not sent again; a same-origin 307 or 308 sends the same body again', async () => {
+  for (const status of [301, 302, 303]) {
+    await withRawServers(
+      (req) => (req.url === NOTES_URL ? { status, location: '/elsewhere' } : { status: 201, json: {} }),
+      async ({ client, seen }) => {
+        const e = await rejection(client.createMergeRequestNote(42, 29, 'hello'));
+        assert.ok(e instanceof GitLabError && e.kind === 'redirect', `${status}: ${String(e)}`);
+        assert.equal(e.message, POST_REDIRECT_MESSAGE);
+        assert.equal(seen.length, 1, `${status}: sent once`);
+      },
+    );
+  }
+  for (const status of [307, 308]) {
+    await withRawServers(
+      (req) => (req.url === NOTES_URL ? { status, location: '/moved/notes' } : { status: 201, json: {} }),
+      async ({ client, seen }) => {
+        await client.createMergeRequestNote(42, 29, 'hello');
+        assert.deepEqual(seen.map((r) => `${r.who} ${r.method} ${r.url} ${r.body}`), [
+          `instance POST ${NOTES_URL} {"body":"hello"}`,
+          'instance POST /moved/notes {"body":"hello"}',
+        ]);
+      },
+    );
+    await withRawServers(
+      (req, urls) => (req.url === NOTES_URL ? { status, location: `${urls.other}/notes` } : { status: 201, json: {} }),
+      async ({ client, seen }) => {
+        const e = await rejection(client.createMergeRequestNote(42, 29, 'hello'));
+        assert.ok(e instanceof GitLabError && e.kind === 'redirect', `${status} cross-origin: ${String(e)}`);
+        assert.deepEqual(seen.map((r) => r.who), ['instance'], 'the other origin got neither the token nor the comment');
+      },
+    );
+  }
+});
+
+test('createMergeRequestNote: an error status rejects with the status and GitLab\'s message', async () => {
+  for (const [status, message] of [[403, '403 Forbidden'], [404, '404 Not found'], [422, 'Note is too long']] as const) {
+    await withRawServers(
+      () => ({ status, json: { message } }),
+      async ({ client }) => {
+        const e = await rejection(client.createMergeRequestNote(42, 29, 'hello'));
+        assert.ok(e instanceof GitLabError && e.status === status, `${status}: ${String(e)}`);
+        assert.ok(e.message.includes(message), e.message);
+      },
+    );
+  }
+});
+
+test('the GETs send no body and no content type: only a write with a body says it is JSON', async () => {
+  await withRawServers(
+    () => ({ status: 200, json: [] }),
+    async ({ client, seen }) => {
+      await client.listMergeRequestNotes(42, 29);
+      await client.approveMergeRequest(42, 29, 'a'.repeat(40)).catch(() => undefined);
+      assert.deepEqual(seen.map((r) => [r.method, r.body, r.contentType]), [
+        ['GET', '', undefined],
+        ['POST', '', undefined],
+      ]);
+      assert.equal(seen[0]?.url, `${NOTES_URL}?sort=desc&order_by=created_at&per_page=100&page=1`, 'newest first, one page of 100');
+    },
+  );
+});
+
+test('loadMergeRequestDetail: notes are the comments, oldest first, without system notes or entries that are not comments', async () => {
+  await withFake(async (fake) => {
+    serveMr(fake, {});
+    serveRest(fake, 'acme%2Fsub%2Fapi', {
+      notes: { json: [noteOf(905, 'newest'), null, 'x', noteOf(904, 'merged', { system: true }), { id: 9, body: 7 }, noteOf(903, 'older'), [noteOf(1, 'array')]] },
+    });
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
+    assert.deepEqual(loaded.notes?.map((n) => [n.id, n.body]), [
+      [903, 'older'],
+      [905, 'newest'],
+    ]);
+    assert.equal(loaded.moreNotes, false);
+    assert.equal(loaded.notesError, undefined);
+  });
+});
+
+test('loadMergeRequestDetail: only the 50 most recent comments, with moreNotes when there are more or GitLab has another page', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => noteOf(1000 - i, `comment ${60 - i}`)); // newest first: comment 60 … comment 1
+  await withFake(async (fake) => {
+    serveMr(fake, {});
+    serveRest(fake, 'acme%2Fsub%2Fapi', { notes: { json: many } });
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
+    assert.equal(loaded.notes?.length, 50);
+    assert.equal(loaded.notes?.[0]?.body, 'comment 11', 'the oldest of the 50 most recent first');
+    assert.equal(loaded.notes?.[49]?.body, 'comment 60', 'the newest last');
+    assert.equal(loaded.moreNotes, true);
+  });
+  await withFake(async (fake) => {
+    serveMr(fake, {});
+    serveRest(fake, 'acme%2Fsub%2Fapi', { notes: { json: NOTES, headers: { 'x-next-page': '2' } } });
+    const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
+    assert.equal(loaded.notes?.length, 2);
+    assert.equal(loaded.moreNotes, true, 'GitLab has a next page');
+  });
+});
+
+test('loadMergeRequestDetail: a failed notes request is notesError with no comments, and the rest still loads', async () => {
+  for (const notes of [{ status: 500, json: { message: 'boom' } }, { status: 200, body: '<html>', headers: { 'content-type': 'text/html' } }, { json: { not: 'a list' } }] as FakeReply[]) {
+    await withFake(async (fake) => {
+      serveMr(fake, {});
+      serveRest(fake, 'acme%2Fsub%2Fapi', { notes });
+      const loaded = await loadMergeRequestDetail(clientFor(fake), { project: 'acme/sub/api', iid: 510 });
+      assert.deepEqual(loaded.notes, [], JSON.stringify(notes));
+      assert.ok(typeof loaded.notesError === 'string' && loaded.notesError !== '', JSON.stringify(notes));
+      assert.equal(loaded.commits.length, 3, 'commits still load');
+      assert.deepEqual(loaded.approvedBy, [BOB]);
+    });
+  }
+});
+
+test('quickActionsOf: each line that starts with /word, lower-cased, once, outside fenced code', () => {
+  assert.deepEqual(quickActionsOf('LGTM'), []);
+  assert.deepEqual(quickActionsOf('/approve'), ['/approve']);
+  assert.deepEqual(quickActionsOf('Ship it\n/merge\n/APPROVE\n/merge'), ['/merge', '/approve']);
+  assert.deepEqual(quickActionsOf('Ship it\r\n/close'), ['/close'], 'CRLF');
+  assert.deepEqual(quickActionsOf('see /merge in the docs'), [], 'not at the start of a line');
+  assert.deepEqual(quickActionsOf(' /merge'), [], 'GitLab needs it at the very start');
+  assert.deepEqual(quickActionsOf('/assign_reviewer @bob'), ['/assign_reviewer']);
+  assert.deepEqual(quickActionsOf('```\n/merge\n```\n/approve'), ['/approve'], 'a fenced block hides it');
+  assert.deepEqual(quickActionsOf('~~~sh\n/merge\n~~~\n'), [], 'tilde fences too');
+  assert.deepEqual(quickActionsOf('````\n```\n/merge\n````\n/close'), ['/close'], 'a shorter fence does not close a longer one');
+  assert.deepEqual(quickActionsOf('```\n/merge'), [], 'an unclosed fence hides the rest');
+  assert.deepEqual(quickActionsOf('/etc/hosts is wrong'), ['/etc'], 'a path counts: the cost is one dialog');
+  assert.deepEqual(quickActionsOf('/ merge\n/1abc'), [], 'not a command name');
 });

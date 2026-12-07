@@ -73,7 +73,7 @@ async function askToken(baseUrl: string, title: string): Promise<string | undefi
     [
       { label: '$(key) I already have a token', scope: undefined },
       { label: '$(eye) Create a view-only token', description: 'scope read_api — opens GitLab', scope: 'read_api' },
-      { label: '$(tools) Create a token that can retry / cancel / play / approve / merge', description: 'scope api — opens GitLab', scope: 'api' },
+      { label: '$(tools) Create a token that can retry / cancel / play / approve / merge / comment', description: 'scope api — opens GitLab', scope: 'api' },
     ],
     { title, placeHolder: 'Personal Access Token', ignoreFocusOut: true },
   );
@@ -146,7 +146,7 @@ async function addAccount({ store, dashboard }: Deps): Promise<void> {
   if (label === undefined) return;
 
   const acc = await store.add({ label: label.trim() || host, baseUrl, ...tokenFields(verified) }, token);
-  const mode = store.canWrite(acc) ? 'can view and retry / cancel / play / approve / merge' : 'read-only';
+  const mode = store.canWrite(acc) ? 'can view and retry / cancel / play / approve / merge / comment' : 'read-only';
   void vscode.window.showInformationMessage(neutralizeLinks(`Added ${acc.label} (@${acc.username}) — ${mode}`));
   void dashboard.refresh();
 }
@@ -215,7 +215,7 @@ async function toggleReadOnly({ store }: Deps, node?: Node): Promise<void> {
   void vscode.window.showInformationMessage(
     neutralizeLinks(
       store.hasApiScope(acc)
-        ? `${acc.label} can now retry / cancel / play / approve / merge`
+        ? `${acc.label} can now retry / cancel / play / approve / merge / comment`
         : `${acc.label} unlocked, but its token only has read_api — update the token to one with the api scope to run actions`,
     ),
   );

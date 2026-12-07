@@ -11,6 +11,7 @@ import {
   type GlJob,
   type GlMergeRequest,
   type GlMergeRequestDetail,
+  type GlNote,
   type GlPipelineDetail,
   type GlUser,
   type MergeRequestGroup,
@@ -215,6 +216,14 @@ export interface MergeRequestDetail {
   userHasApproved?: boolean;
   /** The token's user may approve now. Undefined when GitLab did not say. */
   userCanApprove?: boolean;
+  /**
+   * The most recent comments, oldest first, as GitLab's page lists them: no system notes, at most `NOTES_SHOWN`.
+   * Undefined when they were not loaded (the page then shows only the count), and with `notesError` when the request failed.
+   */
+  notes?: GlNote[];
+  /** There are comments beyond `notes`: older ones, or ones past the first page of notes. */
+  moreNotes?: boolean;
+  notesError?: string;
   /** Ms epoch of the load. */
   fetchedAt: number;
 }
@@ -229,6 +238,10 @@ function projectPathOf(client: GitLabClient, mr: GlMergeRequestDetail, ref: Merg
 
 /** Commits shown on the page: the most recent 20, with `moreCommits` when GitLab says there are more (R2). */
 const COMMITS_SHOWN = 20;
+
+/** Comments shown on the page: the most recent 50, from one page of 100 notes, which system notes share. */
+export const NOTES_SHOWN = 50;
+const NOTES_PAGE = 100;
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -247,8 +260,8 @@ function pipelineProjectId(pipeline: GlPipelineDetail, mr: GlMergeRequestDetail)
 }
 
 /**
- * The merge request first (its errors reject), then commits, approvals and jobs in parallel. A failure of commits
- * or jobs becomes `commitsError` or `jobsError` and the rest still loads. Approvals are best effort (R10): when they
+ * The merge request first (its errors reject), then commits, approvals, jobs and notes in parallel. A failure of commits,
+ * jobs or notes becomes `commitsError`, `jobsError` or `notesError` and the rest still loads. Approvals are best effort (R10): when they
  * cannot be read `approvedBy` is undefined, with no message. With no pipeline there is no jobs request. Entries that
  * are not objects are dropped from `commits`, `jobs`, `approvedBy`, `mr.reviewers` and `mr.assignees`, and entries
  * that are not strings from `mr.labels`, so the page never meets a null in them (F27).
@@ -257,10 +270,11 @@ export async function loadMergeRequestDetail(client: GitLabClient, ref: MergeReq
   const mr = cleanLists(await client.getMergeRequest(ref.project, ref.iid));
   const pipeline = mr.head_pipeline ?? mr.pipeline ?? undefined;
 
-  const [commits, approvals, jobs] = await Promise.all([
+  const [commits, approvals, jobs, notes] = await Promise.all([
     settle(() => client.listMergeRequestCommits(ref.project, ref.iid, COMMITS_SHOWN)),
     settle(() => client.getMergeRequestApprovals(ref.project, ref.iid)),
     pipeline ? settle(() => client.listPipelineJobs(pipelineProjectId(pipeline, mr), pipeline.id)) : undefined,
+    settle(() => client.listMergeRequestNotes(ref.project, ref.iid, NOTES_PAGE)),
   ]);
 
   const detail: MergeRequestDetail = {
@@ -284,7 +298,37 @@ export async function loadMergeRequestDetail(client: GitLabClient, ref: MergeReq
   }
   if (jobs?.ok) detail.jobs = onlyObjects<GlJob>(jobs.value);
   else if (jobs) detail.jobsError = jobs.error;
+  if (notes.ok) {
+    const comments = onlyObjects<GlNote>(notes.value.items).filter((note) => note.system !== true && typeof note.body === 'string');
+    detail.notes = comments.slice(0, NOTES_SHOWN).reverse();
+    detail.moreNotes = notes.value.more || comments.length > NOTES_SHOWN;
+  } else {
+    detail.notes = [];
+    detail.notesError = notes.error;
+  }
   return detail;
+}
+
+/**
+ * The quick actions GitLab would run in a comment (`/merge`, `/approve`, `/close` …): each line that starts with
+ * `/word`, outside fenced code blocks, lower-cased, once each, in order. A line like `/etc/hosts` counts too; the
+ * overview only uses this to ask before posting, so a false alarm costs one dialog.
+ */
+export function quickActionsOf(body: string): string[] {
+  const found: string[] = [];
+  let fence: string | undefined;
+  for (const line of body.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker !== undefined) {
+      if (fence === undefined) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+      continue;
+    }
+    if (fence !== undefined) continue;
+    const command = /^\/[a-z_][a-z0-9_]*/i.exec(line)?.[0].toLowerCase();
+    if (command !== undefined && !found.includes(command)) found.push(command);
+  }
+  return found;
 }
 
 /** The users in `approved_by`, in GitLab's order; an entry that is not an object, or has no user object, is skipped. */
