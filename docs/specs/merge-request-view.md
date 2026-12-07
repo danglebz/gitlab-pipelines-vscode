@@ -8,7 +8,7 @@ The extension gets a second view, **Merge Requests**, and a **merge request over
 
 Phase 1 is view only. Every request it adds is a GET, so a `read_api` token is enough.
 
-> **Later changes:** 2.2.0 added Approve, Revoke Approval and Merge, with an `api` token (ADR 0015 in `docs/adr/`). 2.3.0 shows the comments with a box to add one, lays the overview out like GitLab's page (Description, CI, Merge status, Commits, Comments; Assignees before Reviewers) and shows the whole description, with no Show More (ADR 0016). Where this spec says otherwise, those ADRs take over; the rest of the spec stands.
+> **Later changes:** 2.2.0 added Approve, Revoke Approval and Merge, with an `api` token (ADR 0015 in `docs/adr/`). 2.3.0 shows the comments with a box to add one, lays the overview out like GitLab's page (Description, CI, Merge status, Commits, Comments; Assignees before Reviewers) and shows the whole description, with no Show More (ADR 0016). Show More and Show Less came back after that, for a long description (ADR 0017). Where this spec says otherwise, those ADRs take over; the rest of the spec stands.
 
 Terms follow `GLOSSARY.md`; UI rules follow `DESIGN.md`.
 

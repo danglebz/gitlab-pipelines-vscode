@@ -618,6 +618,14 @@ pre.plain { margin: 0; padding: 8px; font-family: var(--vscode-editor-font-famil
 .description table { border-collapse: collapse; }
 .description th, .description td { padding: 4px 8px; text-align: left; vertical-align: top; border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, currentColor)); }
 .scroll { max-width: 100%; overflow-x: auto; }
+.clamped {
+  max-height: 320px;
+  overflow: hidden;
+  /* A mask uses only the alpha of its colour, so this is not a theme colour. */
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 3em), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 3em), transparent);
+}
+[data-clamp-toggle] { margin-top: 8px; }
 .notes { margin: 0; padding: 0; list-style: none; }
 .notes > li { padding: 8px 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, transparent)); }
 .notes > li:first-child { border-top: 0; padding-top: 0; }
@@ -646,10 +654,13 @@ pre.plain { margin: 0; padding: 8px; font-family: var(--vscode-editor-font-famil
 //   Header and banner are replaced as a whole. Main and aside are kept section by section: a section whose HTML did not change
 //   is left alone (so a text selection in it, and the focus on it, survive), and a section that did change is swapped for the new one.
 // - Focus, scroll and the open stages survive every swap. A focused control is found again by a stable key (data-job, data-action,
-//   a stage summary, the comment box, a link by its href inside its section). When it is gone, its section heading gets
-//   focus; when that is gone too, the Refresh button in the header, else the h1.
-// - The page keeps {scrollY, stages, draft, postedSeen} with vscode.setState and restores them after the first update, so a tab
-//   that was hidden and shown again (the page is rebuilt then) comes back where it was, with the comment being written.
+//   a stage summary, the Show More button, the comment box, a link by its href inside its section). When it is gone, its section
+//   heading gets focus; when that is gone too, the Refresh button in the header, else the h1.
+// - The page keeps {scrollY, stages, expanded, draft, postedSeen} with vscode.setState and restores them after the first update, so
+//   a tab that was hidden and shown again (the page is rebuilt then) comes back where it was, with the comment being written.
+// - The description is clamped here (§9.3): when it is taller than about 320 px, the box is cut and the Show More button
+//   (in the HTML, hidden) appears; it reads Show Less once expanded. Expanded or not is kept across updates. Content that gets
+//   focus while it is cut off expands the box, so a focused link is never out of sight.
 // - The comment box's text lives here (draft), never in the HTML: after every update it is put back into the box. When the box's
 //   data-posted goes above postedSeen, a comment was posted, so the draft is emptied. The Comment button is disabled while the
 //   draft is blank, and while the HTML marks it busy. Ctrl+Enter or Cmd+Enter in the box posts.
@@ -670,11 +681,13 @@ const SCRIPT = `
     aside: document.getElementById('mr-aside')
   };
   var announceEl = document.getElementById('mr-announce');
+  var CLAMP_PX = 320;
   var MAX_STAGES = 200;
   var COMMENT_MAX = ${NOTE_BODY_LIMIT};
   var last = {};
   var applied = { main: new Map(), aside: new Map() };
   var stages = new Map();
+  var expanded = false;
   var draft = '';
   var postedSeen = 0;
   var savedScroll = 0;
@@ -688,6 +701,7 @@ const SCRIPT = `
     var state = vscode.getState();
     if (typeof state !== 'object' || state === null) return;
     if (typeof state.scrollY === 'number' && state.scrollY > 0 && 10000000 > state.scrollY) savedScroll = state.scrollY;
+    if (state.expanded === true) expanded = true;
     if (typeof state.draft === 'string') draft = state.draft.slice(0, COMMENT_MAX);
     if (typeof state.postedSeen === 'number' && Number.isSafeInteger(state.postedSeen) && state.postedSeen > 0) postedSeen = state.postedSeen;
     if (Array.isArray(state.stages)) {
@@ -701,6 +715,7 @@ const SCRIPT = `
     vscode.setState({
       scrollY: viewRestored ? Math.round(window.scrollY) : savedScroll,
       stages: Array.from(stages).slice(-MAX_STAGES),
+      expanded: expanded,
       draft: draft,
       postedSeen: postedSeen
     });
@@ -720,6 +735,7 @@ const SCRIPT = `
     var s = null;
     if (el.hasAttribute('data-job')) s = sel('data-job', el.getAttribute('data-job'));
     else if (el.hasAttribute('data-action')) s = sel('data-action', el.getAttribute('data-action'));
+    else if (el.hasAttribute('data-clamp-toggle')) s = '[data-clamp-toggle]';
     else if (el.hasAttribute('data-comment')) s = 'textarea[data-comment]';
     else if (el.tagName === 'SUMMARY' && el.parentElement && el.parentElement.hasAttribute('data-stage')) s = 'details' + sel('data-stage', el.parentElement.getAttribute('data-stage')) + ' > summary';
     else if (el.tagName === 'A' && el.hasAttribute('href')) s = 'a' + sel('href', el.getAttribute('href'));
@@ -764,6 +780,25 @@ const SCRIPT = `
       if (stages.has(name)) d.open = stages.get(name);
       else stages.set(name, d.open);
     });
+  }
+
+  // Cuts the description at CLAMP_PX when it is taller, and shows the button that undoes it.
+  function clampParts() {
+    var box = document.getElementById('mr-description');
+    var button = document.querySelector('[data-clamp-toggle]');
+    return box && button ? { box: box, button: button } : null;
+  }
+
+  function applyClamp() {
+    var cp = clampParts();
+    if (!cp) return;
+    cp.box.classList.remove('clamped');
+    var tall = cp.box.scrollHeight > CLAMP_PX + 24; // not for a description that is only a few pixels over
+    cp.button.hidden = !tall;
+    if (!tall) return;
+    cp.box.classList.toggle('clamped', !expanded);
+    cp.button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    cp.button.textContent = expanded ? 'Show Less' : 'Show More';
   }
 
   // The comment box and its button, when the page has them.
@@ -831,6 +866,7 @@ const SCRIPT = `
     container.replaceChildren(fresh);
     container.hidden = html.trim() === '';
     applyStages(container);
+    if (name === 'main') applyClamp();
     window.scrollTo(x, y);
     if (saved) restoreFocus(container, saved, name === 'header' ? 'h1' : 'h2');
   }
@@ -888,6 +924,7 @@ const SCRIPT = `
     });
     container.hidden = false;
     changed.forEach(function (change) { applyStages(change.node); });
+    if (name === 'main' && changed.some(function (change) { return change.key === 'description'; })) applyClamp();
     if (changed.length > 0 || lost) window.scrollTo(x, y);
     changed.forEach(function (change) {
       if (change.saved) restoreFocus(change.node, change.saved, 'h2');
@@ -949,6 +986,10 @@ const SCRIPT = `
       vscode.postMessage({ type: 'merge' });
     } else if (action === 'comment') {
       sendComment();
+    } else if (button.hasAttribute('data-clamp-toggle')) {
+      expanded = !expanded;
+      applyClamp();
+      persist();
     } else if (button.hasAttribute('data-job')) {
       var id = button.getAttribute('data-job');
       if (/^[0-9]{1,15}$/.test(id)) vscode.postMessage({ type: 'openJobLog', jobId: Number(id) });
@@ -964,6 +1005,30 @@ const SCRIPT = `
   }, true);
 
   window.addEventListener('scroll', persistSoon, { passive: true });
+
+  document.addEventListener('focusin', function (event) {
+    var cp = clampParts();
+    var target = event.target;
+    if (!cp || expanded || !cp.box.classList.contains('clamped') || !(target instanceof Element) || !cp.box.contains(target)) return;
+    // Only focus that lands in the part that is cut off expands the box; the visible part keeps its clamp.
+    // The browser may already have scrolled the cut box to show the target, so its scroll offset is added back.
+    var bottom = target.getBoundingClientRect().bottom - cp.box.getBoundingClientRect().top + cp.box.scrollTop;
+    if (bottom > CLAMP_PX) {
+      expanded = true;
+      applyClamp();
+      cp.box.scrollTop = 0;
+      persist();
+    }
+  });
+
+  var resizing = 0;
+  window.addEventListener('resize', function () {
+    if (resizing) return;
+    resizing = requestAnimationFrame(function () {
+      resizing = 0;
+      applyClamp();
+    });
+  });
 
   document.addEventListener('input', function (event) {
     var target = event.target;
@@ -1421,6 +1486,9 @@ function fitDescription(sanitized: string): string {
 /** A text description: the markdown source, as it is. Wraps long lines instead of scrolling, because it is prose. */
 const plainDescription = (text: string): string => `<pre class="plain">${escapeHtml(text)}</pre>`;
 
+/** The id the Show More button points at. There is one description on the page. */
+const DESCRIPTION_ID = 'mr-description';
+
 function descriptionSection(state: OverviewState, mr: GlMergeRequestDetail): string {
   const html = typeof mr.description_html === 'string' ? mr.description_html : '';
   const text = typeof mr.description === 'string' ? mr.description : '';
@@ -1441,8 +1509,13 @@ function descriptionSection(state: OverviewState, mr: GlMergeRequestDetail): str
   }
   if (inner === '' && notice === '') return section('description', 'Description', '<p class="muted">No description</p>');
 
-  // Shown in full, as GitLab's own page does.
-  return section('description', 'Description', notice + (inner === '' ? '' : `<div class="description">${inner}</div>`));
+  // Taller than about 320 px is clamped by the page script, which shows the button; without the script the text is all there.
+  const clamped =
+    inner === ''
+      ? ''
+      : `<div id="${DESCRIPTION_ID}" class="description" data-clamp>${inner}</div>` +
+        `<button type="button" class="btn" data-clamp-toggle aria-expanded="false" aria-controls="${DESCRIPTION_ID}" hidden>Show More</button>`;
+  return section('description', 'Description', notice + clamped);
 }
 
 function tooLongLine(state: OverviewState, mr: GlMergeRequestDetail): string {

@@ -50,7 +50,7 @@ Not affiliated with or endorsed by GitLab Inc.
   - The view refreshes every `pollIntervalSeconds` while it is visible, and not while it is hidden or its window isn't focused.
 - **A merge request overview in the editor**, one tab per merge request, titled `!<iid> <title>`. It is laid out like the merge request's page in GitLab:
   - the state (open, draft, merged or closed), the author, and source → target branch
-  - the whole description
+  - the description. A long one is cut at about 320 px, with Show More and Show Less.
   - CI: the head pipeline and its jobs by stage. Click a job to open its log, as in the Pipelines view.
   - the merge status, as text: whether the merge request can be merged now, and if not, why
   - the 20 most recent commits

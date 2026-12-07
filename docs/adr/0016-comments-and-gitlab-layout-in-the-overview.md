@@ -6,6 +6,7 @@ Accepted, 2026-12-07.
 
 - Changes [0015](0015-approve-and-merge-from-the-overview.md), which kept comments out of scope. Rebase, close, auto-merge and diff review stay out.
 - Changes the section order and the description clamp of the merge request view spec (`docs/specs/merge-request-view.md`, §9.3).
+- The description clamp came back in [0017](0017-show-more-on-a-long-description.md). The rest of this decision stands.
 
 ## Context
 
