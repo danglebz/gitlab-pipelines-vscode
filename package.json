@@ -1,7 +1,7 @@
 {
   "name": "gitlab-pipelines-multi-instance",
   "displayName": "GitLab Pipelines for Multiple Instances",
-  "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications",
+  "description": "One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve and merge, and failure notifications",
   "version": "2.2.0",
   "publisher": "danglebz",
   "private": true,
@@ -78,7 +78,7 @@
     "viewsWelcome": [
       {
         "view": "gitlabPipelines.dashboard",
-        "contents": "No GitLab accounts yet.\n[Add Account](command:gitlabPipelines.addAccount)\nUse a Personal Access Token for each instance — scope `read_api` = view only, `api` = can also retry / cancel / play.",
+        "contents": "No GitLab accounts yet.\n[Add Account](command:gitlabPipelines.addAccount)\nUse a Personal Access Token for each instance — scope `read_api` = view only, `api` = can also retry / cancel / play / approve / merge.",
         "when": "!gitlabPipelines.hasAccounts"
       },
       {
