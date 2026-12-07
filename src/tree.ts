@@ -209,7 +209,7 @@ export class PipelineTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
       ? 'view only (set manually)'
       : !this.store.hasApiScope(acc)
         ? 'view only (token has no api scope)'
-        : 'view + retry / cancel / play';
+        : 'view + retry / cancel / play / approve / merge';
     item.tooltip = [
       acc.baseUrl,
       `@${acc.username} · ${mode}`,

@@ -121,6 +121,9 @@ function isComputing(detail: MergeRequestDetail | undefined): boolean {
 export class MergeRequestOverview implements vscode.Disposable {
   private readonly tabs = new Map<string, Tab>();
   private readonly subs: vscode.Disposable[];
+  private readonly acted = new vscode.EventEmitter<MergeRequestAction>();
+  /** An approve, revoke or merge from a tab succeeded: the Merge Requests view reloads, so a merged merge request leaves it at once. */
+  readonly onDidAct = this.acted.event;
 
   constructor(
     private readonly store: AccountStore,
@@ -313,6 +316,7 @@ export class MergeRequestOverview implements vscode.Disposable {
       if (!client) throw new Error(NO_TOKEN);
       await send(client, action, mr.project_id, mr.iid, sha);
       vscode.window.setStatusBarMessage(`$(check) ${words.done} !${mr.iid}`, 4000);
+      this.acted.fire(action);
     } catch (e) {
       void vscode.window.showErrorMessage(neutralizeLinks(`Could not ${words.verb} !${mr.iid}: ${actionError(e)}`));
     }
@@ -522,5 +526,6 @@ export class MergeRequestOverview implements vscode.Disposable {
     for (const sub of this.subs) sub.dispose();
     for (const tab of [...this.tabs.values()]) tab.panel.dispose();
     this.tabs.clear();
+    this.acted.dispose();
   }
 }

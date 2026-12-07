@@ -54,6 +54,8 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     mrView,
     // The Merge Requests view requests nothing while hidden. An already visible view fires no event, hence the first call below.
     mrView.onDidChangeVisibility((e) => mrTree.setVisible(e.visible)),
+    // A merge request approved or merged from its overview: the view shows the change now, not at its next poll.
+    overview.onDidAct(() => void mrTree.reloadAfterChange()),
     statusBar,
     ...registerCommands({ store, dashboard, tree, logs, overview, mrTree }),
     // `vscode://danglebz.gitlab-pipelines-multi-instance/mr?url=<merge request URL>` (activation event `onUri`).

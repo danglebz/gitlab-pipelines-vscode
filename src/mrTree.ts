@@ -135,6 +135,15 @@ export class MergeRequestTree implements vscode.TreeDataProvider<MrNode>, vscode
     return this.running ?? this.load();
   }
 
+  /**
+   * A merge request changed from this window (approved, merged): reloads now. Unlike `refresh` it never shares a load that
+   * is running, because that load may have started before the change; the new one supersedes it. Hidden: nothing, as `refresh`.
+   */
+  reloadAfterChange(): Promise<void> {
+    if (!this.visible || this.disposed) return Promise.resolve();
+    return this.load();
+  }
+
   private load(): Promise<void> {
     clearTimeout(this.timer);
     this.skippedWhileUnfocused = false; // whatever skipped a tick, this load is the catch-up
