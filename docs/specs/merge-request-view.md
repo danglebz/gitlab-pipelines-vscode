@@ -8,7 +8,7 @@ The extension gets a second view, **Merge Requests**, and a **merge request over
 
 Phase 1 is view only. Every request it adds is a GET, so a `read_api` token is enough.
 
-> **Later change (2.2.0):** the overview now offers Approve, Revoke Approval and Merge, with an `api` token. See ADR 0015 in `docs/adr/`. Where this spec says the overview is view only, ADR 0015 takes over; the rest of the spec stands.
+> **Later changes:** 2.2.0 added Approve, Revoke Approval and Merge, with an `api` token (ADR 0015 in `docs/adr/`). 2.3.0 shows the comments with a box to add one, lays the overview out like GitLab's page (Description, CI, Merge status, Commits, Comments; Assignees before Reviewers) and shows the whole description, with no Show More (ADR 0016). Where this spec says otherwise, those ADRs take over; the rest of the spec stands.
 
 Terms follow `GLOSSARY.md`; UI rules follow `DESIGN.md`.
 
@@ -691,7 +691,7 @@ Error panel: the heading `⚠ Could not load !<iid>`, then `[<account label>] <m
 
 **Package description:** `One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, merge request overviews, retry / cancel / play, and failure notifications`
 
-> Since 2.2.1 (ADR 0015): `One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve and merge, and failure notifications`
+> Since 2.3.0 (ADR 0015, ADR 0016): `One dashboard for pipelines and jobs across several self-hosted GitLab accounts — job logs, retry / cancel / play, merge request overviews with approve, merge and comments, and failure notifications`
 
 **Webview:**
 

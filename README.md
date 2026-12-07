@@ -8,7 +8,7 @@ Not affiliated with or endorsed by GitLab Inc.
 
 - **Every instance in one place.** Add accounts on as many GitLab instances as you need and watch them side by side.
 - **Independent of the folder you have open.** You see the projects you work on, whatever you have open. The official GitLab Workflow extension follows the open repository's branch, and the two work side by side.
-- **Safe by default.** A `read_api` token is enough to watch. Retry, cancel, manual jobs, approve and merge need an `api` token and ask before they run.
+- **Safe by default.** A `read_api` token is enough to watch. Retry, cancel, manual jobs, approve, merge and comments need an `api` token, and actions ask before they run.
 - **Your tokens stay with you.** Tokens are kept in your operating system's credential store and sent only to their own instance. There is no telemetry.
 
 ## Contents
@@ -48,14 +48,16 @@ Not affiliated with or endorsed by GitLab Inc.
 - The **Merge Requests** view, below Pipelines, lists your open merge requests for each account in three groups: Review requested, Assigned to me and Created by me.
   - Each group shows the 20 most recently updated. With more, the last node, "Showing the 20 most recent — see all in GitLab", opens the full list in your browser.
   - The view refreshes every `pollIntervalSeconds` while it is visible, and not while it is hidden or its window isn't focused.
-- **A merge request overview in the editor**, one tab per merge request, titled `!<iid> <title>`. It shows:
+- **A merge request overview in the editor**, one tab per merge request, titled `!<iid> <title>`. It is laid out like the merge request's page in GitLab:
   - the state (open, draft, merged or closed), the author, and source → target branch
-  - the merge status, as text: whether the merge request can be merged now, and if not, why
+  - the whole description
   - CI: the head pipeline and its jobs by stage. Click a job to open its log, as in the Pipelines view.
-  - the description, the 20 most recent commits, and the number of comments with a link to them in GitLab
-  - the reviewers (with ✓ once they approve), assignees, labels and milestone
+  - the merge status, as text: whether the merge request can be merged now, and if not, why
+  - the 20 most recent commits
+  - the 50 most recent comments, oldest first, and a box to add one
+  - beside them: the assignees, the reviewers (with ✓ once they approve), labels and milestone
 
-  While the tab is visible and the merge request is open, it refreshes every `pollIntervalSeconds`. A merged or closed merge request doesn't refresh on its own. With an `api` token the overview can also approve and merge; see [Actions](#actions). Comments stay in GitLab.
+  While the tab is visible and the merge request is open, it refreshes every `pollIntervalSeconds`. A merged or closed merge request doesn't refresh on its own. With an `api` token the overview can also approve, merge and comment; see [Actions](#actions).
 - **Open Merge Request** from a pipeline, a pasted URL, a URL in the terminal, or a `vscode://` link. See [Opening a merge request](#opening-a-merge-request).
 
 ### Actions
@@ -65,8 +67,9 @@ Not affiliated with or endorsed by GitLab Inc.
   - Approve shows when GitLab says you can approve the merge request, and Revoke Approval once you have.
   - Merge shows only when the merge status is "Ready to merge", and never on a draft. It uses the merge request's own settings for deleting the source branch and squashing the commits; the line under the button says which.
   - Both send the head commit the tab shows. If the source branch gets new commits after that, GitLab refuses and nothing is approved or merged. Check the new commits, then try again.
-- Every action asks you to confirm first. You can turn that off with `gitlabPipelines.confirmActions`, except for Merge, which always asks.
-- Actions need a token with the `api` scope and the Developer role or higher on the project. To approve or merge, GitLab must also let you approve, or merge into the target branch. Accounts with a `read_api` token show no action buttons, and you can lock any account with **Toggle Read-only Mode**.
+- **Comment** in a merge request overview: type in the box under the comments and click **Comment**, or press `Ctrl+Enter` (`Cmd+Enter` on macOS). GitLab treats it like a comment typed on its own page: markdown, mentions and quick actions such as `/merge` all work. What you type stays in the box while the tab refreshes or is hidden, and the box empties once the comment is posted.
+- Every action asks you to confirm first. You can turn that off with `gitlabPipelines.confirmActions`, except for Merge, which always asks. A comment is posted when you click Comment, without a dialog; a comment with quick actions always asks first, because GitLab runs them.
+- Actions need a token with the `api` scope and the Developer role or higher on the project. To approve, merge or comment, GitLab must also let you approve, merge into the target branch, or comment (a locked discussion allows only members). Accounts with a `read_api` token show no action buttons, and you can lock any account with **Toggle Read-only Mode**.
 
 ### Notifications
 
@@ -77,7 +80,7 @@ Not affiliated with or endorsed by GitLab Inc.
 
 - VS Code 1.90 or later.
 - A GitLab instance whose REST API (`/api/v4`) your machine can reach with a token alone. An instance behind a sign-in gateway that redirects API calls won't work; see [Troubleshooting](#troubleshooting).
-- A personal access token for each account: `read_api` to watch, `api` to also retry, cancel and run jobs, and approve and merge merge requests.
+- A personal access token for each account: `read_api` to watch, `api` to also retry, cancel and run jobs, and approve, merge and comment on merge requests.
 
 ## Install
 
@@ -137,9 +140,9 @@ The glob matches every `.vsix` in the folder, so delete older ones first. `make 
    | Scope | What you can do |
    |---|---|
    | `read_api` | View pipelines, jobs, logs and merge requests |
-   | `api` | View, retry, cancel and run manual jobs, and approve and merge merge requests (you also need the Developer role or higher on the project) |
+   | `api` | View, retry, cancel and run manual jobs, and approve, merge and comment on merge requests (you also need the Developer role or higher on the project) |
 
-   A `read_api` token is enough to view merge requests. Approve and merge need `api`.
+   A `read_api` token is enough to view merge requests and their comments. Approve, merge and comment need `api`.
 
 4. Pick a display name. Repeat for your other instances and accounts. Adding the same user on the same instance again replaces the token.
 
@@ -269,6 +272,8 @@ Merge requests add only GET requests, and only while you look at them:
 
 **No Approve or Merge button on a merge request.** The buttons need an `api` token on an account that isn't read-only, and a merge request that is open. Approve shows only when GitLab says you can approve: for example, the project may not let authors approve their own merge requests. Merge shows only when the merge status reads "Ready to merge". After a refresh fails, the overview shows no buttons until the next refresh works.
 
+**No comment box on a merge request.** The box needs an `api` token on an account that isn't read-only. Run **Update Token** with an `api` token, or **Toggle Read-only Mode**.
+
 **`Could not merge !<iid>: … the source branch has new commits since this tab loaded`.** GitLab answered 409: the source branch moved on after the tab loaded, so nothing was merged or approved. The tab refreshes; check the new commits, then try again.
 
 **A project is missing.** Only the `maxProjectsPerAccount` projects with the most recent pipelines are shown. Check `excludeProjects`, **Show Only My Pipelines** and **Filter by Status** too. A project without pipelines, or without CI access, is skipped for 10–30 minutes, or until it shows new activity.
@@ -279,7 +284,8 @@ Merge requests add only GET requests, and only while you look at them:
 
 - Downstream pipelines triggered through bridge jobs aren't shown yet. Child pipelines appear as their own entries, labelled `child`.
 - Personal access tokens only, no OAuth. For instances behind SSO or Cloudflare Access, `/api/v4` must be reachable with a token alone.
-- From a merge request overview you can approve and merge, but not comment, rebase, close or set auto-merge. Comments show as a count with a link to GitLab, and there are no diffs.
+- From a merge request overview you can approve, merge and comment, but not reply in a thread, rebase, close or set auto-merge, and there are no diffs.
+- Comments show as the text that was typed: markdown isn't rendered. Only the 50 most recent show, with a link to the rest in GitLab, and GitLab's own notes ("merged", "added 2 commits") don't show.
 - In a merge request description, images aren't loaded: each shows as an `Image: …` link that opens in your browser. A description over 256 KB, or with an extreme amount of markup, shows as plain text with a "see it in GitLab" link.
 - A reviewer's ✓ comes from GitLab's approvals API. If an instance doesn't answer it, no ✓ is shown and there is no error.
 
