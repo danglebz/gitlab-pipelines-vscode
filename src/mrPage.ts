@@ -476,13 +476,14 @@ header h1 { margin: 4px 0; }
   font: inherit;
   text-decoration: none;
   cursor: pointer;
-  border: 1px solid var(--vscode-contrastBorder, transparent);
+  /* A secondary button's fill is close to the page in dark themes such as Dark Modern, so it gets an outline from its own text colour. */
+  border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-button-secondaryForeground) 35%, transparent));
   border-radius: 2px;
   color: var(--vscode-button-secondaryForeground);
   background: var(--vscode-button-secondaryBackground);
 }
 .btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.btn-primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.btn-primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: var(--vscode-contrastBorder, var(--vscode-button-border, transparent)); }
 .btn-primary:hover { background: var(--vscode-button-hoverBackground); }
 .btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .btn[aria-disabled="true"]:hover { background: var(--vscode-button-secondaryBackground); }
@@ -1281,11 +1282,14 @@ function mergeNote(mr: GlMergeRequestDetail): string {
   );
 }
 
-/** Approve or Revoke Approval, then Merge, under the merge status line. Nothing when no action is available. */
+/**
+ * Approve or Revoke Approval, then Merge, under the merge status line. Nothing when no action is available.
+ * Approve and Merge are primary, as on GitLab's page; Revoke Approval undoes something, so it stays secondary.
+ */
 function actionsOf(state: OverviewState, detail: MergeRequestDetail): string {
   const actions = availableActions(state);
   if (actions.size === 0) return '';
-  const buttons = (['approve', 'unapprove', 'merge'] as const).filter((action) => actions.has(action)).map((action) => actionButton(state, action, action === 'merge'));
+  const buttons = (['approve', 'unapprove', 'merge'] as const).filter((action) => actions.has(action)).map((action) => actionButton(state, action, action !== 'unapprove'));
   return `<div class="merge-actions">${buttons.join('')}</div>${actions.has('merge') ? mergeNote(detail.mr) : ''}`;
 }
 

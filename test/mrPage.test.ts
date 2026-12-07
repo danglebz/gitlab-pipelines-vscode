@@ -385,6 +385,12 @@ test('renderShell (F4): a link that looks like a button keeps its button colours
   assert.ok(primary > secondary, 'a.btn-primary comes later, so it wins over a.btn:hover');
 });
 
+test('renderShell: a secondary button has an outline from its own text colour, so it stands out from the page; a primary one does not', () => {
+  const { style } = shellParts('n0nce');
+  assert.match(style, /\.btn \{[^}]*border: 1px solid var\(--vscode-contrastBorder, color-mix\(in srgb, var\(--vscode-button-secondaryForeground\) 35%, transparent\)\)/);
+  assert.match(style, /\.btn-primary \{[^}]*border-color: var\(--vscode-contrastBorder, var\(--vscode-button-border, transparent\)\)/);
+});
+
 test('renderShell (F9): a heading focused by script draws no outline box', () => {
   const { style } = shellParts('n0nce');
   assert.match(style, /h1\[tabindex="-1"\]:focus-visible\s*\{[^}]*outline:\s*none/);
@@ -2794,13 +2800,13 @@ test('availableActions: Approve and Merge need a head SHA of 40 or 64 lower-case
 /** The action buttons of the Merge status section. */
 const actionButtonsOf = (st: OverviewState): Control[] => controlsOf(sectionOf(renderSections(st).main, 'status'));
 
-test('renderSections: Merge status shows Approve, then Merge as the primary button, under the status line; nothing without write access', () => {
+test('renderSections: Merge status shows Approve, then Merge, both primary as on GitLab\'s page, under the status line; nothing without write access', () => {
   const buttons = actionButtonsOf(actionable());
   assert.deepEqual(buttons.map((b) => [b.tag, b.name, b.attrs['data-action'], b.attrs.type]), [
     ['button', 'Approve', 'approve', 'button'],
     ['button', 'Merge', 'merge', 'button'],
   ]);
-  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn', 'btn btn-primary']);
+  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn btn-primary', 'btn btn-primary']);
   assert.ok(buttons.every((b) => !('aria-disabled' in b.attrs)));
   const status = sectionOf(renderSections(actionable()).main, 'status');
   assert.ok(at(status, '<p class="status">') < at(status, 'data-action="approve"'), 'the buttons come after the status line');
@@ -2808,7 +2814,9 @@ test('renderSections: Merge status shows Approve, then Merge as the primary butt
 });
 
 test('renderSections: Revoke Approval replaces Approve once the user has approved', () => {
-  assert.deepEqual(actionButtonsOf(actionable({}, {}, { userHasApproved: true })).map((b) => b.name), ['Revoke Approval', 'Merge']);
+  const buttons = actionButtonsOf(actionable({}, {}, { userHasApproved: true }));
+  assert.deepEqual(buttons.map((b) => b.name), ['Revoke Approval', 'Merge']);
+  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn', 'btn btn-primary'], 'Revoke Approval undoes something, so it stays secondary');
 });
 
 test('renderSections: while an action runs, its button names the work and every action button is aria-disabled', () => {
