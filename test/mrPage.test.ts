@@ -385,6 +385,12 @@ test('renderShell (F4): a link that looks like a button keeps its button colours
   assert.ok(primary > secondary, 'a.btn-primary comes later, so it wins over a.btn:hover');
 });
 
+test('renderShell: a secondary button has an outline from its own text colour, so it stands out from the page; a primary one does not', () => {
+  const { style } = shellParts('n0nce');
+  assert.match(style, /\.btn \{[^}]*border: 1px solid var\(--vscode-contrastBorder, color-mix\(in srgb, var\(--vscode-button-secondaryForeground\) 35%, transparent\)\)/);
+  assert.match(style, /\.btn-primary \{[^}]*border-color: var\(--vscode-contrastBorder, var\(--vscode-button-border, transparent\)\)/);
+});
+
 test('renderShell (F9): a heading focused by script draws no outline box', () => {
   const { style } = shellParts('n0nce');
   assert.match(style, /h1\[tabindex="-1"\]:focus-visible\s*\{[^}]*outline:\s*none/);
@@ -392,19 +398,19 @@ test('renderShell (F9): a heading focused by script draws no outline box', () =>
 
 test('script (F2, F3): a focused control is found again by a stable key, and a section is swapped only when its own HTML changed', () => {
   const { script } = shellParts('n0nce');
-  // Keys: data-job, data-action (buttons and the Open in GitLab link), the stage summary, the comment box, and a link by its href in its section.
-  for (const needle of ["'data-job'", "'data-action'", "'data-comment'", 'data-stage', "sel('href'"]) assert.ok(script.includes(needle), needle);
+  // Keys: data-job, data-action (buttons and the Open in GitLab link), the stage summary, the Show More button, the comment box, and a link by its href in its section.
+  for (const needle of ["'data-job'", "'data-action'", "'data-clamp-toggle'", "'data-comment'", 'data-stage', "sel('href'"]) assert.ok(script.includes(needle), needle);
   // Per section: the sections of main and aside are kept when their HTML is unchanged (outerHTML of the new node against the last one swapped in).
   for (const needle of ['data-section', 'outerHTML', 'replaceChild']) assert.ok(script.includes(needle), needle);
   // The nodes come from an inert <template>, so nothing in them runs or loads while they are compared.
   assert.ok(script.includes("createElement('template')"));
 });
 
-test('script (F5): scroll, open stages and the comment being written are saved with vscode.setState and restored from getState', () => {
+test('script (F5): scroll, open stages, Show More and the comment being written are saved with vscode.setState and restored from getState', () => {
   const { script } = shellParts('n0nce');
   assert.ok(script.includes('vscode.getState()'), 'reads the saved state once');
   assert.ok(script.includes('vscode.setState('), 'saves it');
-  for (const key of ['scrollY', 'stages', 'draft', 'postedSeen']) assert.ok(script.includes(key), key);
+  for (const key of ['scrollY', 'stages', 'expanded', 'draft', 'postedSeen']) assert.ok(script.includes(key), key);
   assert.match(script, /addEventListener\('toggle'/, 'a stage opened or closed by the user is saved');
   assert.match(script, /addEventListener\('scroll'/, 'scroll is saved (debounced)');
   assert.ok(script.includes('setTimeout'), 'scroll is debounced');
@@ -1495,14 +1501,23 @@ test('CI: a stage name, a job name and a status that came from .gitlab-ci.yml ar
 const descOf = (st: OverviewState): string => sectionOf(renderSections(st).main, 'description');
 const withDescription = (html: string | null | undefined, text?: string | null): OverviewState => loaded({}, { description_html: html, description: text });
 
-test('Description: the sanitized description_html, shown in full as GitLab shows it: no clamp and no Show More or Show Less', () => {
+test('Description: the sanitized description_html, in a box the script can clamp, with a Show More button that is hidden until it is needed', () => {
   const html = descOf(loaded());
-  assert.ok(html.includes('<div class="description"><p>Retry no longer resets the button state.</p></div>'));
-  assert.ok(!/<button\b/.test(html), 'no button in the description section');
-  assert.ok(!/data-clamp|Show More|Show Less|aria-expanded/.test(html));
+  assert.ok(html.includes('<p>Retry no longer resets the button state.</p>'));
+  const box = /<div\b([^>]*\bdata-clamp\b[^>]*)>/.exec(html);
+  assert.ok(box, 'a clamp target');
+  const id = attrsOf(box[1]).id;
+  assert.ok(id, 'it has an id');
+  const toggle = /<button\b([^>]*\bdata-clamp-toggle\b[^>]*)>([\s\S]*?)<\/button>/.exec(html);
+  assert.ok(toggle, 'the Show More button is in the HTML');
+  assert.equal(textOf(toggle[2]), 'Show More');
+  assert.match(toggle[1], /\bhidden\b/);
+  assert.equal(attrsOf(toggle[1])['aria-expanded'], 'false');
+  assert.equal(attrsOf(toggle[1])['aria-controls'], id);
+  assert.equal(attrsOf(toggle[1]).type, 'button');
+  assert.equal(countOf(renderSections(loaded()).main, `id="${id}"`), 1, 'the id is unique on the page');
   const long = descOf(withDescription(Array.from({ length: 400 }, (_, i) => `<p>Line ${i}</p>`).join('')));
-  assert.equal(countOf(long, '<p>Line '), 400, 'every line of a long description is there');
-  assert.ok(!/<button\b/.test(long));
+  assert.equal(countOf(long, '<p>Line '), 400, 'every line of a long description is in the HTML: only the script cuts the box');
 });
 
 test('Description: the description goes through sanitizeDescription: links are rewritten, images become links, scripts are gone', () => {
@@ -1517,12 +1532,13 @@ test('Description: without description_html the description is shown escaped in 
   const plain = descOf(withDescription(null, 'Plain <b>text</b> & more'));
   assert.match(plain, /<pre\b[^>]*>Plain &lt;b&gt;text&lt;\/b&gt; &amp; more<\/pre>/);
   assert.ok(!/<b>/.test(plain));
-  assert.ok(plain.includes('<div class="description"><pre'), 'in the same box as rendered HTML');
+  assert.ok(plain.includes('class="description" data-clamp><pre'), 'in the same box as rendered HTML, clamped too');
   assert.ok(!textOf(plain).includes('too long'));
   for (const empty of [[null, null], ['', ''], [undefined, undefined], ['  \n', ' '], [null, undefined]] as const) {
     const html = descOf(withDescription(empty[0], empty[1]));
     assert.equal(textOf(html), 'Description No description', JSON.stringify(empty));
     assert.ok(!html.includes('class="description"'), 'no empty box');
+    assert.ok(!/data-clamp/.test(html), 'nothing to clamp');
   }
 });
 
@@ -1551,7 +1567,7 @@ test('Description: a <pre> or <table> written as text or inside an attribute doe
 });
 
 test('Description: headings in the description move two levels down, so the page keeps one h1 and an h2 per section', () => {
-  const box = /<div class="description">([\s\S]*)<\/div><\/section>/.exec(descOf(withDescription('<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>')))?.[1] ?? '';
+  const box = /data-clamp>([\s\S]*)<\/div><button/.exec(descOf(withDescription('<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>')))?.[1] ?? '';
   assert.deepEqual(
     [...box.matchAll(/<\/?(h[1-6])>/g)].map((m) => m[0]),
     ['<h3>', '</h3>', '<h4>', '</h4>', '<h5>', '</h5>', '<h6>', '</h6>', '<h6>', '</h6>', '<h6>', '</h6>'],
@@ -1814,13 +1830,21 @@ test('AC-12: the page never holds a token or a header name, and nothing in the s
 });
 
 // ---------------------------------------------------------------------------------------------
-// The page script: no clamp; the comment box
+// The page script: the clamp (§9.3) and the comment box
 // ---------------------------------------------------------------------------------------------
 
-test('script and style: the description clamp is gone, Show More and Show Less with it', () => {
+test('script: the description clamp is handled by the script: Show More and Show Less, aria-expanded, 320 px, kept across updates, expanded when focus reaches hidden content', () => {
   const { script, style } = shellParts('n0nce');
-  for (const needle of ['Show More', 'Show Less', 'clamp', 'mr-description', 'aria-expanded', 'focusin']) assert.ok(!script.includes(needle), needle);
-  assert.ok(!/clamp/.test(style));
+  for (const needle of ['Show More', 'Show Less', 'aria-expanded', 'data-clamp-toggle', 'mr-description', '320']) assert.ok(script.includes(needle), needle);
+  assert.match(style, /\.clamped\s*\{[^}]*max-height:\s*320px/, 'the clamp is 320 px');
+  assert.match(style, /\.clamped\s*\{[^}]*overflow:\s*hidden/);
+  assert.ok(script.includes('focusin'), 'content that gets focus while clipped is shown');
+  assert.match(script, /hasAttribute\('data-clamp-toggle'\)\) s = '\[data-clamp-toggle\]'/, 'the toggle is found again after an update, so focus stays on it');
+  assert.ok(!/innerHTML\s*=\s*[^;]*(?:Show|clamp)/i.test(script), 'the button text is set as text');
+  assert.match(script, /if \(state\.expanded === true\) expanded = true;/, 'Show Less survives a hidden tab');
+  assert.match(script, /change\.key === 'description'; \}\)\) applyClamp\(\);/, 'a new description is measured again');
+  const sent = [...script.matchAll(/\btype\s*:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(sent)].sort(), ['approve', 'comment', 'merge', 'openJobLog', 'ready', 'refresh', 'unapprove', 'updateToken'], 'the clamp sends nothing');
 });
 
 test('script: the comment box keeps the draft in the script, puts it back after every update, empties it when data-posted goes up, and posts with a literal type', () => {
@@ -2794,13 +2818,13 @@ test('availableActions: Approve and Merge need a head SHA of 40 or 64 lower-case
 /** The action buttons of the Merge status section. */
 const actionButtonsOf = (st: OverviewState): Control[] => controlsOf(sectionOf(renderSections(st).main, 'status'));
 
-test('renderSections: Merge status shows Approve, then Merge as the primary button, under the status line; nothing without write access', () => {
+test('renderSections: Merge status shows Approve, then Merge, both primary as on GitLab\'s page, under the status line; nothing without write access', () => {
   const buttons = actionButtonsOf(actionable());
   assert.deepEqual(buttons.map((b) => [b.tag, b.name, b.attrs['data-action'], b.attrs.type]), [
     ['button', 'Approve', 'approve', 'button'],
     ['button', 'Merge', 'merge', 'button'],
   ]);
-  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn', 'btn btn-primary']);
+  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn btn-primary', 'btn btn-primary']);
   assert.ok(buttons.every((b) => !('aria-disabled' in b.attrs)));
   const status = sectionOf(renderSections(actionable()).main, 'status');
   assert.ok(at(status, '<p class="status">') < at(status, 'data-action="approve"'), 'the buttons come after the status line');
@@ -2808,7 +2832,9 @@ test('renderSections: Merge status shows Approve, then Merge as the primary butt
 });
 
 test('renderSections: Revoke Approval replaces Approve once the user has approved', () => {
-  assert.deepEqual(actionButtonsOf(actionable({}, {}, { userHasApproved: true })).map((b) => b.name), ['Revoke Approval', 'Merge']);
+  const buttons = actionButtonsOf(actionable({}, {}, { userHasApproved: true }));
+  assert.deepEqual(buttons.map((b) => b.name), ['Revoke Approval', 'Merge']);
+  assert.deepEqual(buttons.map((b) => b.attrs.class), ['btn', 'btn btn-primary'], 'Revoke Approval undoes something, so it stays secondary');
 });
 
 test('renderSections: while an action runs, its button names the work and every action button is aria-disabled', () => {

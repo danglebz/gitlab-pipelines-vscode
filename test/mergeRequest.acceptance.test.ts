@@ -55,7 +55,7 @@
 //   M6  AC-9, RF-4   one tab per merge request from the view, a pipeline, a URL and a link; the title `!<iid>` then `!<iid> <title>`
 //   M7  AC-10, RF-3  refresh timing (visible and open only), no second request while loading, stale answers dropped,
 //              account removed, double click on Refresh, merged merge request stops refreshing
-//   M8  keyboard only, light/dark/high-contrast themes, the comment box keeping its text across updates and a hidden tab (page script), focus after load and refresh
+//   M8  keyboard only, light/dark/high-contrast themes, Show More / Show Less, the comment box keeping its text across updates and a hidden tab (page script), focus after load and refresh
 // AC-2 and AC-10 have no automated test at all: the spec says "proved by manual check" (they live in vscode modules).
 // Not covered either: the http -> https redirect upgrade (the fake has no TLS; be-2 unit-tests the pure policy function),
 // and the random nonce per panel (made in mrOverview.ts, which imports vscode).
@@ -1627,10 +1627,14 @@ test('AC-7: the description is the sanitized description_html, else the escaped 
   }
 });
 
-test('AC-7: the description is shown in full, with no Show More or Show Less button, with a description or without', async () => {
+test('AC-7: the description has a Show More button that controls the description (aria-expanded, aria-controls), and none without a description', async () => {
   const section = sectionOf((await render()).main, 'Description');
-  assert.equal(controlsOf(section).filter((c) => c.tag === 'button').length, 0, 'no button (the user asked for the whole description, as on GitLab)');
-  assert.ok(!/Show More|Show Less|aria-expanded/.test(section));
+  const toggle = controlWithText(section, 'Show More');
+  assert.equal(toggle.tag, 'button');
+  assert.equal(toggle.attrs['aria-expanded'], 'false');
+  const target = toggle.attrs['aria-controls'];
+  assert.ok(target, 'aria-controls');
+  assert.ok(tagsOf(section).some((t) => attrValue(t, 'id') === target), 'aria-controls names an element of the description');
   const none = sectionOf((await render({ detail: detail({}, { description: null, description_html: null }) })).main, 'Description');
   assert.equal(controlsOf(none).length, 0, 'no button without a description');
 });
