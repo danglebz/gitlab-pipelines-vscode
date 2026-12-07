@@ -2,6 +2,13 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.4.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.3.0...v2.4.0) (2026-12-07)
+
+
+### Added
+
+* **mr:** draw a line between the overview's sections, as GitLab does ([6ada0c6](https://github.com/danglebz/gitlab-pipelines-vscode/commit/6ada0c6e40ddc272787b859052a9d75fc0233c99))
+
 ## [2.3.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.2.0...v2.3.0) (2026-12-07)
 
 
