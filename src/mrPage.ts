@@ -553,6 +553,9 @@ a.icon-btn, a.icon-btn:hover { color: var(--vscode-icon-foreground, var(--vscode
 }
 
 .stack > section + section, aside > section + section { margin-top: 20px; }
+/* As on GitLab's page, a line between the blocks of main: above every section after the description. The comment box belongs to Comments, so it has none. */
+.stack > section + section:not([data-section="comment-box"]) { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, currentColor)); }
+.stack > section[data-section="comment-box"] { margin-top: 12px; }
 section > h2 { margin-bottom: 6px; }
 .notice > h2 { margin-bottom: 0; }
 .glyph { display: inline-block; min-width: 1.1em; text-align: center; font-weight: 700; }
