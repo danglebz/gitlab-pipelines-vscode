@@ -2,6 +2,13 @@
 
 All notable changes to this extension are documented in this file. Versions follow semantic versioning, and the section names (Added, Fixed, Changed) follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release Please writes each entry from the Conventional Commits released in that version.
 
+## [2.6.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.5.0...v2.6.0) (2026-12-08)
+
+
+### Added
+
+* **tree:** show the merge request title and author on pipeline and merge request rows ([8d86c24](https://github.com/danglebz/gitlab-pipelines-vscode/commit/8d86c246a492ea95266c21101fcd6bdee02da9be))
+
 ## [2.5.0](https://github.com/danglebz/gitlab-pipelines-vscode/compare/v2.4.0...v2.5.0) (2026-12-07)
 
 
