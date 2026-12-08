@@ -8,7 +8,7 @@ The extension gets a second view, **Merge Requests**, and a **merge request over
 
 Phase 1 is view only. Every request it adds is a GET, so a `read_api` token is enough.
 
-> **Later changes:** 2.2.0 added Approve, Revoke Approval and Merge, with an `api` token (ADR 0015 in `docs/adr/`). 2.3.0 shows the comments with a box to add one, lays the overview out like GitLab's page (Description, CI, Merge status, Commits, Comments; Assignees before Reviewers) and shows the whole description, with no Show More (ADR 0016). Show More and Show Less came back after that, for a long description (ADR 0017). Where this spec says otherwise, those ADRs take over; the rest of the spec stands.
+> **Later changes:** 2.2.0 added Approve, Revoke Approval and Merge, with an `api` token (ADR 0015 in `docs/adr/`). 2.3.0 shows the comments with a box to add one, lays the overview out like GitLab's page (Description, CI, Merge status, Commits, Comments; Assignees before Reviewers) and shows the whole description, with no Show More (ADR 0016). Show More and Show Less came back after that, for a long description (ADR 0017). Where this spec says otherwise, those ADRs take over; the rest of the spec stands. A merge request row also names its author, except in Created by me, and a merge request pipeline in the Pipelines view shows its merge request's title and author (`DESIGN.md`, "Merge request in a tree row"); §9.1 and §9.2 show that.
 
 Terms follow `GLOSSARY.md`; UI rules follow `DESIGN.md`.
 
@@ -464,7 +464,7 @@ The view is named "Merge Requests", with `contextualTitle` "GitLab Pipelines" an
 |---|---|---|---|---|
 | Account | account label, expanded | `@username` | `server`. On a 401, `warning` in `list.warningForeground`. On first load, `loading~spin` | `baseUrl`, then `@username` |
 | Group | "Review requested" (expanded), "Assigned to me" (expanded), "Created by me" (collapsed) | the count: `3`, `0` or `20+` | `git-pull-request` | `<group label>`, then `3 open merge requests`, `1 open merge request`, `No open merge requests` or `20+ open merge requests` |
-| Merge request | `!510 Fix retry button state` (title unchanged) | `draft · ` (drafts only), then `<last two path segments> · <timeAgo(updated_at)>` | `git-pull-request`, or `git-pull-request-draft` for drafts | See below. Click opens the overview |
+| Merge request | `!510 Fix retry button state` (title unchanged) | `draft · ` (drafts only), then the author's display name (`@username` without one; not in Created by me), then `<last two path segments> · <timeAgo(updated_at)>` | `git-pull-request`, or `git-pull-request-draft` for drafts | See below. Click opens the overview |
 | Overflow | "Showing the 20 most recent — see all in GitLab" | | `link-external` | `Showing the 20 most recent`, then `Click to open the full list in GitLab`. Click opens `dashboardUrl` |
 | Loading | "Loading…" | | `loading~spin` | Only child of the account until its first result |
 | Empty group | "No merge requests" | | `info` | |
@@ -476,16 +476,16 @@ The merge request tooltip is these lines, joined with `\n`:
 !510 Fix retry button state
 acme/sub/api
 State: open
-By @jane
+By Jane Doe (@jane)
 feature/retry-fix → main
 Updated: <fmtDate(updated_at)>
 Click to open the overview
 ```
 
-The `State:` line is `State: draft` for drafts.
+The `State:` line is `State: draft` for drafts. The `By` line is `By @jane` when GitLab sends no display name, and is left out when it sends no author.
 
 **Accessibility:** `accessibilityInformation` is set on two node types.
-- Merge request: `!510 Fix retry button state, open, acme/api, updated 2h ago`.
+- Merge request: `!510 Fix retry button state, open, by Jane Doe, acme/api, updated 2h ago` (no `by` in Created by me).
 - Group: `Review requested, 3 merge requests`.
 
 **Menus:**
@@ -506,6 +506,8 @@ A pipeline with the `mr` flag gets:
 - the context-menu item at `1_open@3`
 
 Both use the `when` clause `view == gitlabPipelines.dashboard && viewItem =~ /^pipeline;/ && viewItem =~ /;mr;/`. The icon is `$(git-pull-request)`.
+
+Its row names the merge request once its title is known: label `!583 <title>`, description `<author> · #<pipeline iid> · <timeAgo(created_at)>` (a pipeline name first, when it has one), and the tooltip starts with the label and `By <name> (@username)`. The dashboard asks for the titles of the shown projects in one GET per project (`GET /projects/:id/merge_requests?iids[]=…&state=all`) and keeps each for 5 minutes. Until then, or when that GET fails, the row stays `!583` with `#<pipeline iid> · MR · <age>`.
 
 ### 9.3 Merge request overview layout
 

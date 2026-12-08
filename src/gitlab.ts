@@ -503,6 +503,18 @@ export class GitLabClient {
   }
 
   /**
+   * The merge requests of one project with the given iids, in any state, for the title and author the Pipelines view
+   * shows on a merge request pipeline. Up to 100 iids in one request; GitLab leaves out an iid it can't find or show.
+   */
+  async listMergeRequestsByIid(projectId: number, iids: readonly number[]): Promise<GlMergeRequest[]> {
+    const unique = [...new Set(iids.map(mergeRequestIid))];
+    if (!unique.length) return [];
+    if (unique.length > 100) throw new RangeError('At most 100 merge request iids at a time');
+    const path = `projects/${projectSegment(projectId)}/merge_requests`;
+    return (await this.#page<GlMergeRequest>(path, { 'iids[]': unique.map(String), state: 'all', per_page: unique.length })).items;
+  }
+
+  /**
    * `render_html=true` adds `title_html` and `description_html`. `with_merge_status_recheck=true` asks GitLab to
    * recalculate the merge status: GitLab computes it lazily and answers `detailed_merge_status: unchecked` until
    * something requests a check (F37). GitLab documents the parameter as a request, not a guarantee, and an older

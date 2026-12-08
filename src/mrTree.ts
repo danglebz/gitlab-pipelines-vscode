@@ -4,7 +4,7 @@ import { getConfig } from './config.ts';
 import { GitLabError, errorMessage, projectPathFromWebUrl, type GlMergeRequest, type MergeRequestGroup, type Page } from './gitlab.ts';
 import { displayState, type MergeRequestDisplayState } from './mergeRequest.ts';
 import { fmtDate, info, infoItem, shortPath, type InfoNode } from './tree.ts';
-import { timeAgo } from './util.ts';
+import { personName, personWithUsername, timeAgo } from './util.ts';
 
 export const MR_VIEW_ID = 'gitlabPipelines.mergeRequests';
 
@@ -320,19 +320,23 @@ export class MergeRequestTree implements vscode.TreeDataProvider<MrNode>, vscode
     const item = new vscode.TreeItem(title, None);
     item.id = `mr:${node.accountId}:${node.group}:${mr.project_id}:${mr.iid}`;
     item.iconPath = new vscode.ThemeIcon(STATE_ICON[state]);
-    item.description = [state === 'draft' && 'draft', path && shortPath(path), timeAgo(mr.updated_at)].filter(Boolean).join(' · ');
+    // In "Created by me" the author is always you, so only the other groups name them.
+    const author = node.group !== 'created' && mr.author ? personName(mr.author) : undefined;
+    item.description = [state === 'draft' && 'draft', author, path && shortPath(path), timeAgo(mr.updated_at)].filter(Boolean).join(' · ');
     item.tooltip = [
       title,
       path || undefined,
       `State: ${state}`,
-      `By @${mr.author.username}`,
+      mr.author ? `By ${personWithUsername(mr.author)}` : undefined,
       `${mr.source_branch} → ${mr.target_branch}`,
       `Updated: ${fmtDate(mr.updated_at)}`,
       'Click to open the overview',
     ]
       .filter(Boolean)
       .join('\n');
-    item.accessibilityInformation = { label: [title, state, path && shortPath(path), `updated ${timeAgo(mr.updated_at)}`].filter(Boolean).join(', ') };
+    item.accessibilityInformation = {
+      label: [title, state, author && `by ${author}`, path && shortPath(path), `updated ${timeAgo(mr.updated_at)}`].filter(Boolean).join(', '),
+    };
     item.command = { command: 'gitlabPipelines.openMergeRequest', title: 'Open Merge Request', arguments: [node] };
     item.contextValue = 'mr;';
     return item;

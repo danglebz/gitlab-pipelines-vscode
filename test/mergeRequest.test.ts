@@ -2912,3 +2912,58 @@ test('quickActionsOf: each line that starts with /word, lower-cased, once, outsi
   assert.deepEqual(quickActionsOf('/etc/hosts is wrong'), ['/etc'], 'a path counts: the cost is one dialog');
   assert.deepEqual(quickActionsOf('/ merge\n/1abc'), [], 'not a command name');
 });
+
+// ---------------------------------------------------------------------------------------------
+// listMergeRequestsByIid: the titles and authors of the Pipelines view's merge request pipelines
+// ---------------------------------------------------------------------------------------------
+
+test('listMergeRequestsByIid asks one project for the given iids, once each, in any state, as one GET with the token', async () => {
+  await withFake(async (fake) => {
+    fake.route('GET', `${fake.apiPath}/projects/42/merge_requests`, { json: [listItem(583), listItem(229)] });
+    const items = await clientFor(fake).listMergeRequestsByIid(42, [583, 229, 583]);
+    assert.deepEqual(
+      items.map((mr) => [mr.iid, mr.title]),
+      [
+        [583, 'Merge request 583'],
+        [229, 'Merge request 229'],
+      ],
+    );
+    assert.equal(fake.requests.length, 1);
+    const request = fake.requests[0];
+    assert.equal(request.method, 'GET');
+    assert.equal(request.path, '/api/v4/projects/42/merge_requests');
+    assert.equal(request.headers['private-token'], TOKEN);
+    assert.deepEqual(wireQuery(fake), [
+      ['iids[]', '583'],
+      ['iids[]', '229'],
+      ['state', 'all'],
+      ['per_page', '2'],
+    ]);
+  });
+});
+
+test('listMergeRequestsByIid sends nothing for no iids, and refuses a bad iid, a bad project or more than 100 iids before sending', async () => {
+  await withFake(async (fake) => {
+    const client = clientFor(fake);
+    assert.deepEqual(await client.listMergeRequestsByIid(42, []), []);
+    for (const iid of [0, -1, 1.5, Number.NaN, 2 ** 53]) {
+      assert.ok((await rejection(client.listMergeRequestsByIid(42, [iid]))) instanceof RangeError, String(iid));
+    }
+    assert.ok((await rejection(client.listMergeRequestsByIid(0, [1]))) instanceof RangeError, 'project 0');
+    const many = Array.from({ length: 101 }, (_, i) => i + 1);
+    assert.ok((await rejection(client.listMergeRequestsByIid(42, many))) instanceof RangeError, '101 iids');
+    assert.equal(fake.requests.length, 0);
+    fake.route('GET', /\/merge_requests$/, { json: [] });
+    await client.listMergeRequestsByIid(42, many.slice(0, 100));
+    assert.equal(wireQuery(fake).find(([k]) => k === 'per_page')?.[1], '100', '100 iids is one page');
+  });
+});
+
+test('listMergeRequestsByIid passes on a GitLab error, such as 403 when the merge requests are hidden from the user', async () => {
+  await withFake(async (fake) => {
+    fake.route('GET', /\/merge_requests$/, { status: 403, json: { message: '403 Forbidden' } });
+    const e = await rejection(clientFor(fake).listMergeRequestsByIid(42, [7]));
+    assert.ok(e instanceof GitLabError);
+    assert.equal(e.status, 403);
+  });
+});

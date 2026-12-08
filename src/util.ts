@@ -1,5 +1,8 @@
 // Pure helpers (no `vscode` import) so they can be unit-tested with plain Node.
 
+import type { GlMergeRequest, GlPipeline, GlUser } from './gitlab.ts';
+import { sourceLabel } from './pipelineStatus.ts';
+
 export function formatDuration(sec: number | null | undefined): string {
   if (sec == null || !Number.isFinite(sec)) return '';
   const s = Math.max(0, Math.round(sec));
@@ -47,6 +50,61 @@ export function mergeRequestIidFromRef(ref: string): number | undefined {
   if (digits === undefined) return undefined;
   const iid = Number(digits);
   return Number.isSafeInteger(iid) && iid > 0 ? iid : undefined;
+}
+
+/** What the Pipelines view keeps of a merge request to name its pipelines. GitLab can send no author (F24). */
+export interface MergeRequestSummary {
+  iid: number;
+  title: string;
+  author?: Pick<GlUser, 'name' | 'username'> | null;
+}
+
+export const toMergeRequestSummary = (mr: GlMergeRequest): MergeRequestSummary => ({
+  iid: mr.iid,
+  title: mr.title,
+  author: mr.author ? { name: mr.author.name, username: mr.author.username } : null,
+});
+
+/** A person as a row shows them: the display name, or `@username` when GitLab has no name. */
+export function personName(user: Pick<GlUser, 'name' | 'username'>): string {
+  return user.name?.trim() || `@${user.username}`;
+}
+
+/** A person as a tooltip shows them: "Jane Doe (@jane)", or "@jane" when GitLab has no name. */
+export function personWithUsername(user: Pick<GlUser, 'name' | 'username'>): string {
+  const name = user.name?.trim();
+  return name ? `${name} (@${user.username})` : `@${user.username}`;
+}
+
+/** A title on one line: a tree row can't show a line break. */
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * The label and description of a pipeline row in the Pipelines view.
+ * - A merge request pipeline whose merge request is known reads like a row of the Merge Requests view:
+ *   "!583 <title>", then "<author> · #1979 · 4m ago". The source word "MR" goes, because "!583" already says it.
+ *   A pipeline name, when the pipeline has one, comes first in the description.
+ * - Any other pipeline: "<ref>" or "<ref> · <name>", then "#1979 · <source> · 4m ago".
+ */
+export function pipelineRowText(
+  p: Pick<GlPipeline, 'ref' | 'name' | 'iid' | 'source' | 'created_at'>,
+  mr?: MergeRequestSummary,
+  now = Date.now(),
+): { label: string; description: string } {
+  const ref = prettyRef(p.ref);
+  const age = timeAgo(p.created_at, now);
+  const title = mr && mergeRequestIidFromRef(p.ref) === mr.iid ? oneLine(mr.title) : '';
+  if (mr && title) {
+    const source = p.source === 'merge_request_event' ? undefined : sourceLabel(p.source);
+    return {
+      label: `${ref} ${title}`,
+      description: [p.name, mr.author && personName(mr.author), `#${p.iid}`, source, age].filter(Boolean).join(' · '),
+    };
+  }
+  return {
+    label: p.name ? `${ref} · ${p.name}` : ref,
+    description: [`#${p.iid}`, sourceLabel(p.source), age].filter(Boolean).join(' · '),
+  };
 }
 
 /**
