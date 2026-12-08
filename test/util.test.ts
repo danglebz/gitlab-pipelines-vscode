@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { neutralizeLinks } from '../src/util.ts';
+import { neutralizeLinks, personName, personWithUsername, pipelineRowText, toMergeRequestSummary, type MergeRequestSummary } from '../src/util.ts';
+import type { GlMergeRequest } from '../src/gitlab.ts';
 
 // ---------------------------------------------------------------------------------------------
 // neutralizeLinks (F19): server and user text in a notification must not become a `[label](command:…)` link
@@ -157,4 +158,91 @@ test('neutralizeLinks still breaks every link in a long adversarial input', () =
   // (not survivesAsLink: the notification detector is itself quadratic on this input)
   assert.equal(out.includes(']('), false);
   assert.equal(out.length, input.length + 1 + 5_000, 'one space for "]](", one for each "[a](b)"');
+});
+
+// ---------------------------------------------------------------------------------------------
+// pipelineRowText: a merge request pipeline row names its merge request and author (Pipelines view)
+// ---------------------------------------------------------------------------------------------
+
+const NOW = Date.parse('2026-12-08T11:10:00Z');
+const FOUR_MINUTES_AGO = '2026-12-08T11:06:00Z';
+const pipeline = (over: Partial<Parameters<typeof pipelineRowText>[0]> = {}) => ({
+  ref: 'refs/merge-requests/583/head',
+  name: null,
+  iid: 1979,
+  source: 'merge_request_event',
+  created_at: FOUR_MINUTES_AGO,
+  ...over,
+});
+const MR_583: MergeRequestSummary = {
+  iid: 583,
+  title: 'refactor(petty-cash): enhance voucher management',
+  author: { name: 'Jane Doe', username: 'jane' },
+};
+
+test('pipelineRowText: a known merge request reads "!583 <title>", then "<author> · #1979 · 4m ago", without the word MR', () => {
+  assert.deepEqual(pipelineRowText(pipeline(), MR_583, NOW), {
+    label: '!583 refactor(petty-cash): enhance voucher management',
+    description: 'Jane Doe · #1979 · 4m ago',
+  });
+  for (const ref of ['refs/merge-requests/583/merge', 'refs/merge-requests/583/train']) {
+    assert.equal(pipelineRowText(pipeline({ ref }), MR_583, NOW).label, '!583 refactor(petty-cash): enhance voucher management', ref);
+  }
+});
+
+test('pipelineRowText: without the merge request, a merge request pipeline row stays as it was', () => {
+  assert.deepEqual(pipelineRowText(pipeline(), undefined, NOW), { label: '!583', description: '#1979 · MR · 4m ago' });
+  // A merge request of another iid is not this one
+  assert.deepEqual(pipelineRowText(pipeline(), { ...MR_583, iid: 584 }, NOW), { label: '!583', description: '#1979 · MR · 4m ago' });
+  // A title that is only blanks names nothing
+  assert.deepEqual(pipelineRowText(pipeline(), { ...MR_583, title: ' \n ' }, NOW), { label: '!583', description: '#1979 · MR · 4m ago' });
+});
+
+test('pipelineRowText: a branch pipeline is unchanged, with or without a name and a source', () => {
+  assert.deepEqual(pipelineRowText(pipeline({ ref: 'main', source: 'push' }), undefined, NOW), { label: 'main', description: '#1979 · 4m ago' });
+  assert.deepEqual(pipelineRowText(pipeline({ ref: 'main', source: 'schedule', name: 'nightly' }), undefined, NOW), {
+    label: 'main · nightly',
+    description: '#1979 · schedule · 4m ago',
+  });
+  // A merge request passed for a branch pipeline is ignored
+  assert.equal(pipelineRowText(pipeline({ ref: 'main', source: 'push' }), MR_583, NOW).label, 'main');
+});
+
+test('pipelineRowText: the author falls back to @username, goes when GitLab sends none, and a name and another source stay', () => {
+  assert.equal(pipelineRowText(pipeline(), { ...MR_583, author: { name: ' ', username: 'jane' } }, NOW).description, '@jane · #1979 · 4m ago');
+  assert.equal(pipelineRowText(pipeline(), { ...MR_583, author: null }, NOW).description, '#1979 · 4m ago');
+  assert.equal(pipelineRowText(pipeline(), { ...MR_583, author: undefined }, NOW).description, '#1979 · 4m ago');
+  assert.equal(pipelineRowText(pipeline({ name: 'e2e' }), MR_583, NOW).description, 'e2e · Jane Doe · #1979 · 4m ago');
+  assert.equal(pipelineRowText(pipeline({ source: 'api' }), MR_583, NOW).description, 'Jane Doe · #1979 · API · 4m ago');
+});
+
+test('pipelineRowText: a title with line breaks or runs of spaces comes out on one line', () => {
+  const mr = { ...MR_583, title: '  Fix\r\nthe   build\t ' };
+  assert.equal(pipelineRowText(pipeline(), mr, NOW).label, '!583 Fix the build');
+});
+
+test('personName and personWithUsername: the display name, with the username in a tooltip, or @username alone', () => {
+  assert.equal(personName({ name: 'Jane Doe', username: 'jane' }), 'Jane Doe');
+  assert.equal(personName({ name: '  Jane Doe ', username: 'jane' }), 'Jane Doe');
+  assert.equal(personName({ name: '', username: 'jane' }), '@jane');
+  assert.equal(personWithUsername({ name: 'Jane Doe', username: 'jane' }), 'Jane Doe (@jane)');
+  assert.equal(personWithUsername({ name: ' ', username: 'jane' }), '@jane');
+});
+
+test('toMergeRequestSummary keeps the iid, the title, and the name and username of the author, and a missing author as null', () => {
+  const mr = {
+    id: 9583,
+    iid: 583,
+    project_id: 42,
+    title: 'T',
+    state: 'opened',
+    author: { id: 7, username: 'jane', name: 'Jane Doe', web_url: 'https://gitlab.example.com/jane' },
+    source_branch: 'a',
+    target_branch: 'main',
+    created_at: FOUR_MINUTES_AGO,
+    updated_at: FOUR_MINUTES_AGO,
+    web_url: 'https://gitlab.example.com/g/p/-/merge_requests/583',
+  } satisfies GlMergeRequest;
+  assert.deepEqual(toMergeRequestSummary(mr), { iid: 583, title: 'T', author: { name: 'Jane Doe', username: 'jane' } });
+  assert.deepEqual(toMergeRequestSummary({ ...mr, author: null as unknown as GlMergeRequest['author'] }), { iid: 583, title: 'T', author: null });
 });

@@ -3,13 +3,15 @@ import type { Account, AccountStore } from './accounts.ts';
 import { GitLabError, errorMessage, mapLimit, type GitLabClient, type GlJob, type GlPipeline, type GlProject } from './gitlab.ts';
 import { getConfig, type Config } from './config.ts';
 import { isActive, isTerminal } from './status.ts';
-import { isExcluded } from './util.ts';
+import { isExcluded, mergeRequestIidFromRef, toMergeRequestSummary, type MergeRequestSummary } from './util.ts';
 import type { Leader } from './leader.ts';
 import type { FinishedPipeline, Notifier } from './notifier.ts';
 
 export interface ProjectEntry {
   project: GlProject;
   pipelines: GlPipeline[];
+  /** The merge requests of its merge request pipelines, by iid, for the titles and authors the rows show. */
+  mergeRequests?: ReadonlyMap<number, MergeRequestSummary>;
 }
 
 export interface AccountSnapshot {
@@ -24,6 +26,9 @@ export interface AccountSnapshot {
 const NO_PIPELINES_TTL = 10 * 60_000;
 const FORBIDDEN_TTL = 30 * 60_000;
 const ACTIVE_JOBS_TTL = 5_000;
+/** A merge request title rarely changes, so a known one is asked again after 5 minutes, and a failed ask after 1. */
+const MR_SUMMARY_TTL = 5 * 60_000;
+const MR_SUMMARY_RETRY = 60_000;
 
 /** Polls every account, keeps the latest snapshot, and reports pipelines that just finished. */
 export class Dashboard implements vscode.Disposable {
@@ -33,6 +38,8 @@ export class Dashboard implements vscode.Disposable {
   private readonly snapshots = new Map<string, AccountSnapshot>();
   private readonly jobCache = new Map<string, { version: string; at: number; jobs: GlJob[] }>();
   private readonly jobRequests = new Map<string, Promise<GlJob[]>>();
+  /** "account:project:iid" -> the merge request, or none when GitLab didn't send it; asked again after `until`. */
+  private readonly mrSummaries = new Map<string, { until: number; mr?: MergeRequestSummary }>();
   /** Projects with no pipelines (or no CI access): skip until TTL passes or the project shows new activity. */
   private readonly skipProjects = new Map<string, { until: number; activity: string }>();
   private readonly lastStatus = new Map<string, Map<number, string>>();
@@ -148,7 +155,7 @@ export class Dashboard implements vscode.Disposable {
       this.baselined.delete(id);
     }
     await Promise.all(accounts.map((a) => this.pollAccount(a, cfg)));
-    this.pruneJobCache();
+    this.pruneCaches();
   }
 
   private async pollAccount(acc: Account, cfg: Config): Promise<void> {
@@ -204,7 +211,12 @@ export class Dashboard implements vscode.Disposable {
         .sort((a, b) => Date.parse(b.pipelines[0].created_at) - Date.parse(a.pipelines[0].created_at));
 
       this.detectFinished(acc, client, entries, cfg);
-      snap.projects = entries.slice(0, cfg.maxProjects);
+      const shown = entries.slice(0, cfg.maxProjects);
+      // Only for the projects shown: the list holds up to twice as many.
+      await mapLimit(shown, 6, async (e) => {
+        e.mergeRequests = await this.mergeRequestsFor(acc.id, client, e.project.id, e.pipelines);
+      });
+      snap.projects = shown;
       snap.error = failures ? `${failures} project(s) failed to load: ${errorMessage(firstError)}` : undefined;
       snap.authError = false;
       snap.updatedAt = Date.now();
@@ -242,12 +254,59 @@ export class Dashboard implements vscode.Disposable {
     if (finished.length) void this.notifier.pipelinesFinished(acc, client, finished, cfg);
   }
 
-  private pruneJobCache(): void {
+  /**
+   * The merge requests of a project's merge request pipelines, from the cache, asking GitLab in one request for the
+   * ones not known or due again. Never throws: without a title a row shows "!583" as before, so a failure only means
+   * GitLab is asked again a minute later (403 or 404, when the merge requests are hidden from the user: 30 minutes).
+   */
+  private async mergeRequestsFor(
+    accountId: string,
+    client: GitLabClient,
+    projectId: number,
+    pipelines: readonly GlPipeline[],
+  ): Promise<ReadonlyMap<number, MergeRequestSummary> | undefined> {
+    const iids = [...new Set(pipelines.map((p) => mergeRequestIidFromRef(p.ref)).filter((iid) => iid !== undefined))];
+    if (!iids.length) return undefined;
+    const key = (iid: number) => `${accountId}:${projectId}:${iid}`;
+    const now = Date.now();
+    const due = iids.filter((iid) => (this.mrSummaries.get(key(iid))?.until ?? 0) <= now);
+    if (due.length) {
+      try {
+        const found = new Map((await client.listMergeRequestsByIid(projectId, due)).map((mr) => [mr.iid, mr]));
+        for (const iid of due) {
+          const mr = found.get(iid);
+          this.mrSummaries.set(key(iid), { until: now + MR_SUMMARY_TTL, mr: mr && toMergeRequestSummary(mr) });
+        }
+      } catch (e) {
+        const hidden = e instanceof GitLabError && (e.status === 403 || e.status === 404);
+        for (const iid of due) {
+          this.mrSummaries.set(key(iid), { until: now + (hidden ? FORBIDDEN_TTL : MR_SUMMARY_RETRY), mr: this.mrSummaries.get(key(iid))?.mr });
+        }
+      }
+    }
+    const out = new Map<number, MergeRequestSummary>();
+    for (const iid of iids) {
+      const mr = this.mrSummaries.get(key(iid))?.mr;
+      if (mr) out.set(iid, mr);
+    }
+    return out;
+  }
+
+  /** Drops the jobs and merge requests of pipelines no snapshot shows any more. */
+  private pruneCaches(): void {
     const live = new Set<string>();
+    const liveMergeRequests = new Set<string>();
     for (const snap of this.snapshots.values()) {
-      for (const e of snap.projects) for (const p of e.pipelines) live.add(`${snap.accountId}:${p.id}`);
+      for (const e of snap.projects) {
+        for (const p of e.pipelines) {
+          live.add(`${snap.accountId}:${p.id}`);
+          const iid = mergeRequestIidFromRef(p.ref);
+          if (iid !== undefined) liveMergeRequests.add(`${snap.accountId}:${e.project.id}:${iid}`);
+        }
+      }
     }
     for (const key of [...this.jobCache.keys()]) if (!live.has(key)) this.jobCache.delete(key);
+    for (const key of [...this.mrSummaries.keys()]) if (!liveMergeRequests.has(key)) this.mrSummaries.delete(key);
   }
 
   dispose(): void {

@@ -33,6 +33,7 @@ Not affiliated with or endorsed by GitLab Inc.
 ### Pipelines and jobs
 
 - Browse account → project → pipeline → stage → job in the **Pipelines** view. Projects are sorted by their latest pipeline and refresh on their own, every 30 seconds by default.
+- A merge request pipeline shows its merge request as `!<iid> <title>`, then the author, the pipeline number and its age, as in the Merge Requests view. Until the title has loaded, or when you can't see the project's merge requests, it shows `!<iid>`.
 - Show only your own pipelines, or filter them by status: running or pending, or failed. Hide a project you don't need with right-click → **Hide Project**.
 - See at a glance: a status bar summary such as `CI ⟳2 ✖1`, and a badge on the view icon with the number of failing branches.
 - An account shows `token expires in <n>d` two weeks before its token expires.
@@ -46,6 +47,7 @@ Not affiliated with or endorsed by GitLab Inc.
 ### Merge requests
 
 - The **Merge Requests** view, below Pipelines, lists your open merge requests for each account in three groups: Review requested, Assigned to me and Created by me.
+  - A row shows `!<iid> <title>`, then the author (except in Created by me), the project and when it was last updated.
   - Each group shows the 20 most recently updated. With more, the last node, "Showing the 20 most recent — see all in GitLab", opens the full list in your browser.
   - The view refreshes every `pollIntervalSeconds` while it is visible, and not while it is hidden or its window isn't focused.
 - **A merge request overview in the editor**, one tab per merge request, titled `!<iid> <title>`. It is laid out like the merge request's page in GitLab:
@@ -247,6 +249,7 @@ How tokens, links and the overview are protected, and how to report a vulnerabil
 
 Each poll makes, per account, one call for the project list and one call per project that has pipelines (the list holds up to twice `maxProjectsPerAccount` projects, so at most 30 with the default settings).
 Projects without pipelines, or without CI access, are skipped for 10–30 minutes or until they show new activity.
+A shown project with merge request pipelines adds one call for the titles and authors of those merge requests, and only for the ones not asked about in the last 5 minutes.
 Jobs are only fetched for pipelines you have expanded. Unfocused VS Code windows stop polling while another window is already doing it.
 
 Merge requests add only GET requests, and only while you look at them:

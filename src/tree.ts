@@ -3,8 +3,8 @@ import type { AccountStore } from './accounts.ts';
 import type { Dashboard, ProjectEntry } from './dashboard.ts';
 import { errorMessage, type GlJob, type GlPipeline } from './gitlab.ts';
 import { getConfig, type StatusFilter } from './config.ts';
-import { aggregateStatus, isActive, sourceLabel, statusIcon, statusText } from './status.ts';
-import { daysUntil, formatDuration, mergeRequestIidFromRef, prettyRef, timeAgo } from './util.ts';
+import { aggregateStatus, isActive, statusIcon, statusText } from './status.ts';
+import { daysUntil, formatDuration, mergeRequestIidFromRef, personWithUsername, pipelineRowText, prettyRef, timeAgo } from './util.ts';
 
 export const VIEW_ID = 'gitlabPipelines.dashboard';
 
@@ -236,12 +236,16 @@ export class PipelineTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
 
   private pipelineItem(node: PipelineNode): vscode.TreeItem {
     const p = node.pipeline;
-    const ref = prettyRef(p.ref);
-    const item = new vscode.TreeItem(p.name ? `${ref} · ${p.name}` : ref, Collapsed);
+    const iid = mergeRequestIidFromRef(p.ref);
+    const mr = iid === undefined ? undefined : node.entry.mergeRequests?.get(iid);
+    const { label, description } = pipelineRowText(p, mr);
+    const item = new vscode.TreeItem(label, Collapsed);
     item.id = `pl:${node.accountId}:${p.id}`;
     item.iconPath = statusIcon(p.status);
-    item.description = [`#${p.iid}`, sourceLabel(p.source), timeAgo(p.created_at)].filter(Boolean).join(' · ');
+    item.description = description;
     item.tooltip = [
+      mr && label,
+      mr?.author ? `By ${personWithUsername(mr.author)}` : undefined,
       `${node.entry.project.path_with_namespace} #${p.iid} — ${statusText(p.status)}`,
       `ref: ${p.ref} · ${p.sha.slice(0, 8)}`,
       p.source ? `Source: ${p.source}` : undefined,
@@ -254,7 +258,7 @@ export class PipelineTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
       this.canWrite(node.accountId) && 'rw',
       PIPELINE_RETRYABLE.has(p.status) && 'retryable',
       isActive(p.status) && 'cancelable',
-      mergeRequestIidFromRef(p.ref) !== undefined && 'mr',
+      iid !== undefined && 'mr',
     ]);
     return item;
   }
